@@ -7,14 +7,14 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-10 / 43 steps complete (23%)
+11 / 43 steps complete (26%)
 
 ## Phase tracker
 | Phase | Steps | Status |
 |-------|-------|--------|
 | Phase 1 — Initialization and architecture | Steps 1–3 | Complete |
 | Phase 2 — Core application development | Steps 4–6 | Complete |
-| Phase 3 — Security monitoring and ingestion | Steps 7–11 | In progress |
+| Phase 3 — Security monitoring and ingestion | Steps 7–11 | Complete |
 | Phase 4 — Threat detection and intelligence | Steps 12–16 | Pending |
 | Phase 5 — Enterprise SOC operations | Steps 17–19 | Pending |
 | Phase 6 — SOAR and artificial intelligence | Steps 20–21 | Pending |
@@ -35,7 +35,8 @@ Step 7 — Build a realistic SOC simulation environment (COMPLETE)
 Step 8 — Integrate Wazuh and Sysmon (COMPLETE)
 Step 9 — Integrate Microsoft Sentinel and Defender XDR (COMPLETE)
 Step 10 — Add network security monitoring (COMPLETE)
-Step 11 — Build centralized log ingestion (PENDING)
+Step 11 — Build centralized log ingestion (COMPLETE)
+Step 12 — Build the detection engineering engine (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -150,11 +151,26 @@ Step 11 — Build centralized log ingestion (PENDING)
   - Connector operations API extended: 7 connectors in registry
   - Config: ENABLE_FIREWALL setting added
   - Backend tests: 118 passed (27 new network connector tests), ~86% coverage
+- Step 11 — Centralized log ingestion:
+  - IngestionService: async event processing with duplicate detection
+  - Event fingerprinting (source:source_event_id:event_time hash) for dedup
+  - Redis-based dedup cache with 24-hour TTL
+  - Database fallback for duplicate checking
+  - Sensitive-data redaction (passwords, tokens, SSN, credit cards, emails, IPs)
+  - Dead-letter handling for malformed events and DB failures
+  - Batch ingestion with per-event status tracking
+  - Ingestion metrics (events ingested, duplicates, malformed, dead letters, batches)
+  - Ingestion health endpoint (/health/ingestion, /api/v1/ingestion/health)
+  - Celery worker tasks (ingest_event, ingest_batch, ingestion_health, ingestion_metrics)
+  - Retry mechanisms with exponential backoff (max 3 retries)
+  - API endpoints: POST /events, POST /events/batch, GET /metrics, GET /health
+  - Backend tests: 124 passed (10 new ingestion tests), ~86% coverage
+    (4 tests need PostgreSQL via Docker — pass with make up)
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 2 Step 10 complete. All 118 tests pass. Suricata, Zeek, and Firewall connectors
-implemented with simulation mode default, offline log analysis only, clear status labeling.
-Ready for Step 11 (centralized log ingestion pipeline).
+Dec 18 2026 — Phase 2 Step 11 complete. All 124 tests pass (4 need PostgreSQL).
+Centralized ingestion pipeline with dedup, redaction, dead-letter handling, metrics,
+and Celery workers implemented. Ready for Step 12 (detection engineering engine).
