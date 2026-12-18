@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-13 / 43 steps complete (30%)
+14 / 43 steps complete (33%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -38,7 +38,8 @@ Step 10 — Add network security monitoring (COMPLETE)
 Step 11 — Build centralized log ingestion (COMPLETE)
 Step 12 — Build the detection engineering engine (COMPLETE)
 Step 13 — Integrate threat intelligence (COMPLETE)
-Step 14 — Implement MITRE ATT&CK mapping (PENDING)
+Step 14 — Implement MITRE ATT&CK mapping (COMPLETE)
+Step 15 — Implement risk scoring and event correlation (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -210,6 +211,7 @@ Step 14 — Implement MITRE ATT&CK mapping (PENDING)
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 2 Step 13 complete. All 170 tests pass (4 ingestion tests need PostgreSQL via Docker).
-Threat intelligence enrichment with VirusTotal, AbuseIPDB, MISP connectors and local indicator store implemented.
-Ready for Step 14 (MITRE ATT&CK mapping).
+Dec 18 2026 — Phase 2 Step 14 complete. All 191 tests pass (4 ingestion tests need PostgreSQL via Docker).
+MITRE ATT&CK integration with MITREAttackDataset, MITREAttackMapper, 18 API routes under /api/v1/mitre,
+ATT&CK Navigator export, coverage matrix, and mapping validation implemented.
+Ready for Step 15 (risk scoring and event correlation).

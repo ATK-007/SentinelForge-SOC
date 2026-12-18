@@ -220,21 +220,11 @@ api_router.include_router(
 )
 
 # ---------------------------------------------------------------------------
-# MITRE Techniques
+# MITRE ATT&CK (handled by custom mitre_router below)
 # ---------------------------------------------------------------------------
-api_router.include_router(
-    make_crud_router(
-        prefix="/mitre",
-        tags=["mitre"],
-        crud=CRUDBase(MITRETechnique),
-        create_schema=MITRETechniqueCreate,
-        update_schema=MITRETechniqueUpdate,
-        response_schema=MITRETechniqueResponse,
-        search_fields=["technique_id", "name", "description"],
-        filter_fields=["tactic"],
-        allow_delete=False,
-    )
-)
+# Note: CRUD router for MITRE techniques is NOT registered here to avoid
+# route conflicts with the custom mitre_router which has more specific paths
+# like /api/v1/mitre/techniques and /api/v1/mitre/techniques/{technique_id}
 
 # ---------------------------------------------------------------------------
 # SLA Policies
@@ -399,3 +389,10 @@ api_router.include_router(ingestion_router)
 from app.api.v1.intelligence import router as intelligence_router
 
 api_router.include_router(intelligence_router)
+
+# ---------------------------------------------------------------------------
+# MITRE ATT&CK
+# ---------------------------------------------------------------------------
+from app.api.v1.mitre import router as mitre_router
+
+api_router.include_router(mitre_router)
