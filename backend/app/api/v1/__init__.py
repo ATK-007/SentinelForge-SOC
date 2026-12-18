@@ -405,6 +405,13 @@ from app.api.v1.risk_scoring import router as risk_scoring_router
 api_router.include_router(risk_scoring_router)
 
 # ---------------------------------------------------------------------------
+# Incident management
+# ---------------------------------------------------------------------------
+from app.api.v1.incidents import router as incidents_router
+
+api_router.include_router(incidents_router)
+
+# ---------------------------------------------------------------------------
 # User and Entity Behavior Analytics (UEBA)
 # ---------------------------------------------------------------------------
 from app.api.v1.ueba import router as ueba_router
