@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-9 / 43 steps complete (21%)
+10 / 43 steps complete (23%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -34,7 +34,8 @@ Step 6 — Implement enterprise authentication and security (COMPLETE)
 Step 7 — Build a realistic SOC simulation environment (COMPLETE)
 Step 8 — Integrate Wazuh and Sysmon (COMPLETE)
 Step 9 — Integrate Microsoft Sentinel and Defender XDR (COMPLETE)
-Step 10 — Add network security monitoring (PENDING)
+Step 10 — Add network security monitoring (COMPLETE)
+Step 11 — Build centralized log ingestion (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -134,11 +135,26 @@ Step 10 — Add network security monitoring (PENDING)
   - Never invents Microsoft API responses or claims untested integrations
   - Connector operations API extended: 4 connectors in registry (wazuh, sysmon, microsoft_sentinel, microsoft_defender_xdr)
   - Backend tests: 91 passed (21 new Microsoft connector tests), ~86% coverage
+- Step 10 — Network security monitoring:
+  - SuricataConnector: EVE JSON log parsing (alert events only)
+  - Suricata severity mapping (1-3 → low/medium/high)
+  - ZeekConnector: notice.log, conn.log, dns.log parsing
+  - Zeek suspicious port detection (445, 3389, 5900, 22, 23)
+  - Zeek suspicious DNS TLD detection (.biz, .xyz, .top, .click)
+  - FirewallConnector: iptables-style log parsing (DROP/DENY/REJECT only)
+  - Firewall ACCEPT lines skipped (not security-relevant)
+  - All network connectors: simulation mode default, live mode optional
+  - All events carry is_simulated=true in simulation mode
+  - Malformed log handling (skipped, not crashed)
+  - Offline analysis only — no live packet capture
+  - Connector operations API extended: 7 connectors in registry
+  - Config: ENABLE_FIREWALL setting added
+  - Backend tests: 118 passed (27 new network connector tests), ~86% coverage
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 2 Step 9 complete. All 91 tests pass. Microsoft Sentinel and Defender XDR connectors
-implemented with Azure AD OAuth2, simulation mode default, live mode optional, clear status labeling.
-Ready for Step 10 (network security monitoring — Suricata, Zeek, firewall logs).
+Dec 18 2026 — Phase 2 Step 10 complete. All 118 tests pass. Suricata, Zeek, and Firewall connectors
+implemented with simulation mode default, offline log analysis only, clear status labeling.
+Ready for Step 11 (centralized log ingestion pipeline).
