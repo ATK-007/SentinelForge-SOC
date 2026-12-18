@@ -13,7 +13,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import get_settings, Settings
-from app.api.api_v1 import api_router
+from app.api.v1 import api_router
 
 
 @asynccontextmanager
@@ -39,9 +39,10 @@ def create_app() -> FastAPI:
     )
 
     # Security: trusted hosts (restrict in production via env)
+    _default_hosts = ["localhost", "127.0.0.1", "testserver"]
     app.add_middleware(
         TrustedHostMiddleware,
-        allowed_hosts=["*"] if settings.DEBUG else ["localhost", "127.0.0.1"],
+        allowed_hosts=["*"] if settings.DEBUG else _default_hosts,
     )
 
     # CORS: restrict to configured origins
@@ -64,8 +65,8 @@ def create_app() -> FastAPI:
         response.headers["x-response-time-ms"] = str(duration_ms)
         return response
 
-    # Mount API routers
-    app.include_router(api_router)
+    # Mount API routers under /api/v1
+    app.include_router(api_router, prefix=settings.API_V1_STR)
 
     # Standalone health endpoints (root-level for load balancers)
     from app.api.health import router as health_router

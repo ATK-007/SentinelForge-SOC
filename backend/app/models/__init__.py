@@ -1,1 +1,60 @@
-"""SQLAlchemy database models package."""
+"""SQLAlchemy database models package.
+
+Exports all models and the Base metadata for Alembic autogeneration.
+"""
+
+from app.models.base import (
+    Base,
+    Role,
+    User,
+    UserRole,
+    Asset,
+    SecurityEvent,
+    AlertEvent,
+    DetectionRule,
+    DetectionExecution,
+    SecurityAlert,
+    Incident,
+    IncidentAlert,
+    InvestigationTimeline,
+    AnalystNote,
+    EvidenceRecord,
+    ThreatIndicator,
+    MITRETechnique,
+    SLAPolicy,
+    Escalation,
+    SOARPlaybook,
+    SOARExecution,
+    ApprovalRequest,
+    AuditLog,
+    Report,
+    ConnectorHealth,
+)
+
+__all__ = [
+    "Base",
+    "Role",
+    "User",
+    "UserRole",
+    "Asset",
+    "SecurityEvent",
+    "AlertEvent",
+    "DetectionRule",
+    "DetectionExecution",
+    "SecurityAlert",
+    "Incident",
+    "IncidentAlert",
+    "InvestigationTimeline",
+    "AnalystNote",
+    "EvidenceRecord",
+    "ThreatIndicator",
+    "MITRETechnique",
+    "SLAPolicy",
+    "Escalation",
+    "SOARPlaybook",
+    "SOARExecution",
+    "ApprovalRequest",
+    "AuditLog",
+    "Report",
+    "ConnectorHealth",
+]

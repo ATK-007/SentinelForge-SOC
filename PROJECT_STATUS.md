@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-4 / 43 steps complete (9%)
+5 / 43 steps complete (12%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -29,7 +29,8 @@ Step 1 — Create the project workspace (COMPLETE)
 Step 2 — Master project instruction (COMPLETE — AGENTS.md created)
 Step 3 — Design the complete architecture (COMPLETE)
 Step 4 — Configure the development environment (COMPLETE)
-Step 5 — Build the backend and database (PENDING)
+Step 5 — Build the backend and database (COMPLETE)
+Step 6 — Implement enterprise authentication and security (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -62,9 +63,20 @@ Step 5 — Build the backend and database (PENDING)
   - Infrastructure: docker-compose.yml (simulation/with-frontend/lab profiles), .env.example, .dockerignore, frontend/Dockerfile
   - Makefile: setup, up, down, restart, demo, test, security, screenshots, metadata, publish, portfolio-sync, release, health, logs, shell, clean
   - .gitignore and .dockerignore protect secrets and local artifacts
+- Step 5 — Backend and database:
+  - 24 SQLAlchemy models (users, roles, assets, security_events, security_alerts, incidents, investigation_timelines, analyst_notes, evidence_records, threat_indicators, mitre_techniques, sla_policies, escalations, soar_playbooks, soar_executions, approval_requests, audit_logs, reports, connector_health, plus linking tables)
+  - Alembic migration 0001_initial (full schema, upgrade + downgrade)
+  - Alembic env.py with async engine support
+  - Pydantic schemas for all entities (create/update/response)
+  - Generic CRUD service with pagination, filtering, sorting, search
+  - Router factory generating standard list/get/create/update/delete endpoints
+  - 97 API v1 routes across 20 entity groups (roles, users, assets, events, detections, alerts, incidents, timelines, notes, evidence, indicators, mitre, sla, escalations, soar, approvals, audit, reports, connectors)
+  - Health endpoints (/health, /health/ready, /health/ingestion)
+  - OpenAPI at /docs (HTTP 200)
+  - Backend tests: 17 passed, 91% coverage
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 1 Step 4 complete. Backend health endpoints respond; frontend builds; Docker Compose config valid; Makefile targets functional. Ready for Step 5 (backend and database).
+Dec 18 2026 — Phase 1 Step 5 complete. All 24 DB models load, 97 API routes registered, 17 tests pass with 91% coverage. Ready for Step 6 (authentication and RBAC).
