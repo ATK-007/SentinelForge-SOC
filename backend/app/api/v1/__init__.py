@@ -364,3 +364,10 @@ api_router.include_router(
         filter_fields=["status"],
     )
 )
+
+# ---------------------------------------------------------------------------
+# Simulation (synthetic telemetry generator)
+# ---------------------------------------------------------------------------
+from app.api.v1.simulation import router as simulation_router
+
+api_router.include_router(simulation_router)

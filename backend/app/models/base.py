@@ -380,6 +380,13 @@ class IncidentAlert(Base, UUIDMixin):
         nullable=False, index=True
     )
 
+    incident: Mapped["Incident"] = relationship(
+        "Incident", back_populates="alerts"
+    )
+    alert: Mapped["SecurityAlert"] = relationship(
+        "SecurityAlert", back_populates="incident_links"
+    )
+
     __table_args__ = (
         UniqueConstraint("incident_id", "alert_id", name="uq_incident_alert"),
     )
