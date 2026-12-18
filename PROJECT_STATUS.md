@@ -7,13 +7,13 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-5 / 43 steps complete (12%)
+6 / 43 steps complete (14%)
 
 ## Phase tracker
 | Phase | Steps | Status |
 |-------|-------|--------|
 | Phase 1 — Initialization and architecture | Steps 1–3 | Complete |
-| Phase 2 — Core application development | Steps 4–6 | In progress |
+| Phase 2 — Core application development | Steps 4–6 | Complete |
 | Phase 3 — Security monitoring and ingestion | Steps 7–11 | Pending |
 | Phase 4 — Threat detection and intelligence | Steps 12–16 | Pending |
 | Phase 5 — Enterprise SOC operations | Steps 17–19 | Pending |
@@ -30,7 +30,8 @@ Step 2 — Master project instruction (COMPLETE — AGENTS.md created)
 Step 3 — Design the complete architecture (COMPLETE)
 Step 4 — Configure the development environment (COMPLETE)
 Step 5 — Build the backend and database (COMPLETE)
-Step 6 — Implement enterprise authentication and security (PENDING)
+Step 6 — Implement enterprise authentication and security (COMPLETE)
+Step 7 — Build a realistic SOC simulation environment (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -74,9 +75,21 @@ Step 6 — Implement enterprise authentication and security (PENDING)
   - Health endpoints (/health, /health/ready, /health/ingestion)
   - OpenAPI at /docs (HTTP 200)
   - Backend tests: 17 passed, 91% coverage
+- Step 6 — Authentication and security:
+  - bcrypt password hashing (bcrypt 5.1.0 directly, not passlib)
+  - JWT access tokens (short-lived, configurable expiry) + refresh tokens (longer-lived, rotation)
+  - Token decode/validation, expiration handling
+  - Six RBAC roles: SOC Analyst L1/L2/L3, SOC Manager, Administrator, Read-only Auditor
+  - Role-based access control (require_role dependency)
+  - Permission-based access control (require_permission dependency)
+  - Auth router: POST /login, POST /refresh, POST /logout, GET /me, POST /sessions/revoke
+  - Security middleware: SecurityHeadersMiddleware (CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, HSTS), RateLimitingMiddleware (100 req/min general, 10 req/min auth), RequestSizeMiddleware (10 MB), SensitivePathMiddleware (auth enforcement on sensitive paths)
+  - Request ID + timing middleware for audit tracing
+  - Audit logging for login/logout/token refresh/session revocation
+  - Backend tests: 32 passed, 86% coverage (auth, schemas, API routes, security headers, RBAC)
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 1 Step 5 complete. All 24 DB models load, 97 API routes registered, 17 tests pass with 91% coverage. Ready for Step 6 (authentication and RBAC).
+Dec 18 2026 — Phase 2 Step 6 complete. All 32 tests pass with 86% coverage. JWT auth, RBAC, security middleware, rate limiting all verified. Ready for Step 7 (SOC simulation environment).
