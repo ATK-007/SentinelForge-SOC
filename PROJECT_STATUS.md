@@ -7,12 +7,12 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-0 / 43 steps complete (0%)
+3 / 43 steps complete (7%)
 
 ## Phase tracker
 | Phase | Steps | Status |
 |-------|-------|--------|
-| Phase 1 — Initialization and architecture | Steps 1–3 | In progress |
+| Phase 1 — Initialization and architecture | Steps 1–3 | Complete |
 | Phase 2 — Core application development | Steps 4–6 | Pending |
 | Phase 3 — Security monitoring and ingestion | Steps 7–11 | Pending |
 | Phase 4 — Threat detection and intelligence | Steps 12–16 | Pending |
@@ -31,10 +31,13 @@ Step 3 — Design the complete architecture (COMPLETE)
 Step 4 — Configure the development environment (PENDING)
 
 ## Environment state
-- Python 3.9.6 (target 3.12 — setup consideration)
-- Node.js v26.15.0
-- Docker + Docker Compose available
-- GitHub CLI (gh) not installed
+- Python 3.9.6 (target 3.12 — no pyenv; backend via Docker python:3.12 image)
+- Node.js v26.15.0, npm 11.21.3
+- Docker 29.10.1, Docker Compose v5.8.1
+- Git 2.39.5
+- GitHub CLI (gh) NOT installed
+- PostgreSQL / Redis NOT installed locally (provisioned via Docker Compose)
+- Apple M2 (arm64), 8 GB RAM, 167 GiB disk available
 
 ## Verified deliverables
 - Project workspace created at ~/Projects/SentinelForge-SOC
@@ -42,11 +45,16 @@ Step 4 — Configure the development environment (PENDING)
 - AGENTS.md created with master project instruction
 - PROJECT_STATUS.md created
 - TASKS.md created (all 43 steps recorded)
-- Full system architecture designed (ARCHITECTURE.md, architecture.mmd)
-- Database entities, event schema, and API contracts defined
-- 4 architecture decision records (ADR-001 to ADR-004)
-- Initial repository directory structure created
-- Operating modes: Simulation (default), Local Lab, Enterprise Cloud
+- Architecture documentation in docs/architecture/:
+  - SYSTEM_ARCHITECTURE.md (high-level Mermaid diagram, service boundaries, flows, modes, security, resources)
+  - DATA_FLOW_AND_EVENT_SCHEMA.md (ingestion pipeline, OCSF-inspired schema, API contracts, DB entities)
+  - DEPLOYMENT_MODES.md (Simulation / Local Lab / Enterprise Cloud)
+  - ADR-001-operating-modes.md
+  - ADR-002-tech-stack.md
+  - ADR-003-event-schema.md
+  - ADR-004-database.md
+  - ADR-005-authentication.md
+  - ADR-006-simulation-first.md
 
 ## Blockers
 None yet.

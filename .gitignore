@@ -1,0 +1,70 @@
+# SentinelForge — .gitignore
+# Never commit secrets, credentials, or local environment files.
+
+# Environment variables (secrets)
+.env
+.env.local
+.env.*.local
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+venv3/
+env/
+.env
+pip-log.txt
+pip-delete-this-directory.txt
+.tox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.log
+.git
+.mypy_cache/
+.pytest_cache/
+
+# Node / frontend
+node_modules/
+.next/
+dist/
+build/
+*.tsbuildinfo
+.turbo/
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Docker
+.dockerignore
+
+# Logs (never commit private logs)
+logs/
+*.log
+
+# Screenshots generated for demo (optional — keep in repo if committed intentionally)
+# screenshots/
+
+# Uploads / evidence
+uploads/
+evidence/
+
+# Large generated artifacts
+*.pdf
+*.zip
+*.tar.gz
+
+# OS
+.DS_Store
