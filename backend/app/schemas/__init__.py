@@ -728,3 +728,23 @@ class ConnectorHealthResponse(ConnectorHealthBase):
     id: UUID
     created_at: datetime
     updated_at: Optional[datetime] = None
+
+
+# ---------------------------------------------------------------------------
+# Detection Rule Execution
+# ---------------------------------------------------------------------------
+
+class DetectionExecutionBase(BaseSchema):
+    rule_id: UUID
+    events_matched: int = 0
+    alerts_generated: int = 0
+    status: str = "completed"
+    error_message: Optional[str] = None
+
+
+class DetectionExecutionResponse(DetectionExecutionBase):
+    id: UUID
+    executed_at: datetime
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+

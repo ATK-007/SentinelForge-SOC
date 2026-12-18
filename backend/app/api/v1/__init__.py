@@ -380,6 +380,13 @@ from app.api.v1.simulation import router as simulation_router
 api_router.include_router(simulation_router)
 
 # ---------------------------------------------------------------------------
+# Detection engineering
+# ---------------------------------------------------------------------------
+from app.api.v1.detection import router as detection_router
+
+api_router.include_router(detection_router)
+
+# ---------------------------------------------------------------------------
 # Centralized log ingestion
 # ---------------------------------------------------------------------------
 from app.api.v1.ingestion import router as ingestion_router

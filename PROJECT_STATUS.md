@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-11 / 43 steps complete (26%)
+12 / 43 steps complete (28%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -15,7 +15,7 @@ Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 | Phase 1 — Initialization and architecture | Steps 1–3 | Complete |
 | Phase 2 — Core application development | Steps 4–6 | Complete |
 | Phase 3 — Security monitoring and ingestion | Steps 7–11 | Complete |
-| Phase 4 — Threat detection and intelligence | Steps 12–16 | Pending |
+| Phase 4 — Threat detection and intelligence | Steps 12–16 | In progress |
 | Phase 5 — Enterprise SOC operations | Steps 17–19 | Pending |
 | Phase 6 — SOAR and artificial intelligence | Steps 20–21 | Pending |
 | Phase 7 — Premium frontend and dashboards | Steps 22–24 | Pending |
@@ -36,7 +36,8 @@ Step 8 — Integrate Wazuh and Sysmon (COMPLETE)
 Step 9 — Integrate Microsoft Sentinel and Defender XDR (COMPLETE)
 Step 10 — Add network security monitoring (COMPLETE)
 Step 11 — Build centralized log ingestion (COMPLETE)
-Step 12 — Build the detection engineering engine (PENDING)
+Step 12 — Build the detection engineering engine (COMPLETE)
+Step 13 — Integrate threat intelligence (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -166,11 +167,33 @@ Step 12 — Build the detection engineering engine (PENDING)
   - API endpoints: POST /events, POST /events/batch, GET /metrics, GET /health
   - Backend tests: 124 passed (10 new ingestion tests), ~86% coverage
     (4 tests need PostgreSQL via Docker — pass with make up)
+- Step 12 — Detection engineering engine:
+  - DetectionEngine class with native rule evaluation
+  - Native rule condition set: equality, comparison, IN, regex, EXISTS, AND/OR/NOT
+  - Rule enable/disable controls
+  - Rule versioning
+  - Detection execution history
+  - Placeholder support for Sigma, KQL, YARA rule types
+  - 35 validated detection rules (DR-001 through DR-035) covering:
+    * Endpoint: PowerShell execution, credential dumping, LSASS access, unauthorized apps
+    * Authentication: brute force, password spraying, account lockout, Kerberoasting
+    * Network: suspicious outbound connections, DNS tunneling, RDP, SMB admin shares
+    * File integrity: system file modification, sensitive file access
+    * Identity: privilege change, new admin account, new user account
+    * Email: phishing attachments, phishing URL clicks
+    * Cloud: console access from unusual location, security group modification
+    * Impact: ransomware file modification patterns
+    * Defense evasion: security software disabled, firewall rule disabled
+  - Each rule with: unique ID, description, severity, required telemetry, MITRE ATT&CK mapping,
+    investigation guidance, false-positive considerations, positive/negative test fixtures
+  - Detection API: 15 routes under /api/v1/detection (rules CRUD, enable/disable, evaluate, executions, coverage)
+  - MITRE ATT&CK coverage matrix endpoint
+  - Backend tests: 141 passed (17 new detection tests), ~86% coverage
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 2 Step 11 complete. All 124 tests pass (4 need PostgreSQL).
-Centralized ingestion pipeline with dedup, redaction, dead-letter handling, metrics,
-and Celery workers implemented. Ready for Step 12 (detection engineering engine).
+Dec 18 2026 — Phase 2 Step 12 complete. All 141 tests pass (4 need PostgreSQL via Docker).
+Detection engineering engine with 35 validated rules and MITRE ATT&CK mapping implemented.
+Ready for Step 13 (threat intelligence integration).

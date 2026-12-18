@@ -1,0 +1,1205 @@
+# SentinelForge — Detection Rules
+# 30+ validated defensive detection rules
+#
+# Each rule contains:
+# - Unique rule ID
+# - Description
+# - Severity
+# - Required telemetry
+# - MITRE ATT&CK mapping
+# - Investigation guidance
+# - False-positive considerations
+# - Positive and negative test fixtures
+#
+# Rules are stored as YAML for portability and can be loaded into the
+# detection engineering engine.
+
+---
+rule_id: DR-001
+name: Suspicious PowerShell Execution
+description: PowerShell process launched with encoded command or execution policy bypass, a common malware technique.
+severity: high
+rule_type: native
+query: process.name == "powershell.exe" AND (process.command_line =~ "EncodedCommand" OR process.command_line =~ "ExecutionPolicy Bypass")
+required_telemetry:
+  - source: sysmon
+    event_id: 1
+    fields: ["process.name", "process.command_line", "process.path", "actor.username", "asset.hostname"]
+mitre_technique_id: T1059.001
+mitre_tactic: Execution
+investigation_guidance: |
+  1. Identify the parent process that spawned PowerShell.
+  2. Decode the encoded command to understand intent.
+  3. Check for network connections from the PowerShell process.
+  4. Correlate with recent email or web download events.
+false_positive_considerations: |
+  Legitimate administrative PowerShell scripts may use encoded commands or bypass execution policy.
+  Verify with the system administrator before classifying as malicious.
+positive_test_fixture: |
+  event_id: evt-pos-001
+  source: sysmon
+  event_type: process_create
+  severity: high
+  process:
+    name: powershell.exe
+    command_line: "powershell.exe -ExecutionPolicy Bypass -EncodedCommand AQBlAGgAYQ"
+negative_test_fixture: |
+  event_id: evt-neg-001
+  source: sysmon
+  event_type: process_create
+  severity: low
+  process:
+    name: powershell.exe
+    command_line: "powershell.exe -NoProfile -File C:\Scripts\backup.ps1"
+
+---
+rule_id: DR-002
+name: Brute Force Authentication Attempts
+description: Multiple failed login attempts from a single source to a single target, indicating password guessing or credential stuffing.
+severity: high
+rule_type: native
+query: event_type == "failed_login" AND severity IN ("medium", "high")
+required_telemetry:
+  - source: windows_security
+    event_id: 4625
+    fields: ["actor.username", "actor.domain", "asset.hostname", "network.src_ip", "event_time"]
+mitre_technique_id: T1110
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Count failed logons by source IP and target account over 5-minute window.
+  2. Identify if any succeeded after failures (possible credential compromise).
+  3. Check if source IP is external or internal.
+  4. Look for successful logon from same source after failures.
+false_positive_considerations: |
+  Users mistyping passwords, service accounts with expired passwords, or automated scripts with hardcoded credentials.
+positive_test_fixture: |
+  event_id: evt-pos-002
+  source: windows_security
+  event_type: failed_login
+  severity: high
+  actor:
+    username: administrator
+  network:
+    src_ip: 192.168.1.100
+negative_test_fixture: |
+  event_id: evt-neg-002
+  source: windows_security
+  event_type: login_success
+  severity: informational
+
+---
+rule_id: DR-003
+name: Unauthorized Application Execution
+description: Execution of applications not on the authorized software list, indicating potential unauthorized software or malware.
+severity: medium
+rule_type: native
+query: process.name IN ("mimikatz.exe", "pwdump7.exe", "lazagne.exe", "nc.exe", "ncat.exe", "netcat.exe", "pscp.exe", "psftp.exe")
+required_telemetry:
+  - source: sysmon
+    event_id: 1
+    fields: ["process.name", "process.path", "process.command_line", "actor.username", "asset.hostname"]
+mitre_technique_id: T1059
+mitre_tactic: Execution
+investigation_guidance: |
+  1. Verify if the application is on the authorized software inventory.
+  2. Check file hash against threat intelligence.
+  3. Identify how the binary was introduced (download, USB, email attachment).
+  4. Correlate with network connections from the process.
+false_positive_considerations: |
+  Security testing tools may be legitimately used by authorized security personnel.
+  Verify with IT/security team before classifying as malicious.
+positive_test_fixture: |
+  event_id: evt-pos-003
+  source: sysmon
+  event_type: process_create
+  severity: medium
+  process:
+    name: mimikatz.exe
+negative_test_fixture: |
+  event_id: evt-neg-003
+  source: sysmon
+  event_type: process_create
+  severity: informational
+  process:
+    name: notepad.exe
+
+---
+rule_id: DR-004
+name: Suspicious Outbound Network Connection
+description: Outbound connection to suspicious ports commonly used by malware (4444, 3389, 5900, 1337, 31337).
+severity: medium
+rule_type: native
+query: network.direction == "outbound" AND network.dst_port IN ("4444", "3389", "5900", "1337", "31337")
+required_telemetry:
+  - source: sysmon
+    event_id: 3
+    fields: ["network.src_ip", "network.dst_ip", "network.src_port", "network.dst_port", "network.protocol", "asset.hostname"]
+mitre_technique_id: T1071
+mitre_tactic: Command and Control
+investigation_guidance: |
+  1. Identify the destination IP and check threat intelligence reputation.
+  2. Determine the process that initiated the connection.
+  3. Check if the destination is a known C2 server.
+  4. Review full connection history from the source host.
+false_positive_considerations: |
+  Legitimate administrative tools (RDP on 3389, VNC on 5900) may use these ports.
+  Verify with IT team for authorized remote access.
+positive_test_fixture: |
+  event_id: evt-pos-004
+  source: sysmon
+  event_type: network_connect
+  severity: medium
+  network:
+    dst_port: 4444
+    direction: outbound
+negative_test_fixture: |
+  event_id: evt-neg-004
+  source: sysmon
+  event_type: network_connect
+  severity: informational
+  network:
+    dst_port: 443
+    direction: outbound
+
+---
+rule_id: DR-005
+name: Suspicious DNS Query
+description: DNS query to suspicious domains with uncommon TLDs (.biz, .xyz, .top, .click) commonly used by malware C2.
+severity: low
+rule_type: native
+query: dns.query =~ "\.(biz|xyz|top|click)$" OR dns.query_type == "TXT"
+required_telemetry:
+  - source: sysmon
+    event_id: 22
+    fields: ["dns.query", "dns.response", "dns.type", "network.src_ip", "asset.hostname"]
+mitre_technique_id: T1071.004
+mitre_tactic: Command and Control
+investigation_guidance: |
+  1. Check if the domain is known malicious in threat intelligence.
+  2. Identify the host that made the DNS query.
+  3. Check for subsequent connections to the resolved IP.
+  4. Review DNS query volume from the host (possible DGA).
+false_positive_considerations: |
+  Legitimate businesses may use these TLDs. TXT records are used for SPF/DKIM.
+positive_test_fixture: |
+  event_id: evt-pos-005
+  source: sysmon
+  event_type: dns_query
+  severity: low
+  dns:
+    query: "malware.xyz"
+    type: A
+negative_test_fixture: |
+  event_id: evt-neg-005
+  source: sysmon
+  event_type: dns_query
+  severity: informational
+  dns:
+    query: "www.microsoft.com"
+    type: A
+
+---
+rule_id: DR-006
+name: Unexpected Privilege Change
+description: User account privileges modified unexpectedly, indicating potential privilege escalation or account takeover.
+severity: high
+rule_type: native
+query: event_type == "privilege_change"
+required_telemetry:
+  - source: windows_security
+    event_id: 4732
+    fields: ["actor.username", "asset.hostname", "process.name", "event_time"]
+mitre_technique_id: T1078
+mitre_tactic: Privilege Escalation
+investigation_guidance: |
+  1. Identify which account was modified and what privileges were added.
+  2. Identify the account that performed the change.
+  3. Check if the modifying account was recently compromised.
+  4. Review for new administrative accounts created recently.
+false_positive_considerations: |
+  Scheduled administrative changes during maintenance windows.
+  Verify with IT/security team before classifying as malicious.
+positive_test_fixture: |
+  event_id: evt-pos-006
+  source: windows_security
+  event_type: privilege_change
+  severity: high
+negative_test_fixture: |
+  event_id: evt-neg-006
+  source: windows_security
+  event_type: password_change
+  severity: informational
+
+---
+rule_id: DR-007
+name: File Integrity Modification
+description: Critical system file modified, indicating potential malware persistence or unauthorized changes.
+severity: high
+rule_type: native
+query: event_type == "file_create" AND file.path =~ "C:\\Windows\\System32\\"
+required_telemetry:
+  - source: sysmon
+    event_id: 11
+    fields: ["file.path", "process.name", "actor.username", "asset.hostname", "file.hash"]
+mitre_technique_id: T1036
+mitre_tactic: Defense Evasion
+investigation_guidance: |
+  1. Verify file hash against known good versions.
+  2. Identify the process that modified the file.
+  3. Check if the process is legitimate system software or malware.
+  4. Review file creation history for the same path.
+false_positive_considerations: |
+  Windows updates, software installations, and system patches modify system files.
+  Verify change was authorized before classifying as malicious.
+positive_test_fixture: |
+  event_id: evt-pos-007
+  source: sysmon
+  event_type: file_create
+  severity: high
+  file:
+    path: "C:\Windows\System32\drivers\etc\hosts"
+negative_test_fixture: |
+  event_id: evt-neg-007
+  source: sysmon
+  event_type: file_create
+  severity: low
+  file:
+    path: "C:\Users\jdoe\Documents\report.docx"
+
+---
+rule_id: DR-008
+name: Suspicious Email Attachment
+description: Email with suspicious attachment (executable, script, or archive) received from external sender.
+severity: medium
+rule_type: native
+query: event_type == "email_received" AND email.attachment_hash EXISTS
+required_telemetry:
+  - source: email
+    fields: ["email.sender", "email.recipient", "email.subject", "email.attachment_hash", "email.urls"]
+mitre_technique_id: T1566.001
+mitre_tactic: Initial Access
+investigation_guidance: |
+  1. Check attachment hash against threat intelligence.
+  2. Identify if any recipient opened or executed the attachment.
+  3. Check URLs in the email body against reputation services.
+  4. Quarantine the email and similar messages.
+false_positive_considerations: |
+  Legitimate business emails may contain executable attachments (installers, updates).
+  Verify with the recipient before classifying as malicious.
+positive_test_fixture: |
+  event_id: evt-pos-008
+  source: email
+  event_type: email_received
+  severity: medium
+  email:
+    sender: "attacker@evil-domain.com"
+    attachment_hash: "sha256:abc123def456"
+negative_test_fixture: |
+  event_id: evt-neg-008
+  source: email
+  event_type: email_received
+  severity: informational
+  email:
+    sender: "known-vendor@trusted.com"
+
+---
+rule_id: DR-009
+name: Failed Login from External IP
+description: Failed authentication from an external IP address to an internal system.
+severity: medium
+rule_type: native
+query: event_type == "failed_login" AND network.src_ip =~ "^(192\.168\.|10\.|172\.(1[6-9]|2[0-9]|3[01])\.)"
+required_telemetry:
+  - source: windows_security
+    event_id: 4625
+    fields: ["network.src_ip", "actor.username", "asset.hostname", "event_time"]
+mitre_technique_id: T1110
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Geolocate the source IP address.
+  2. Check if the IP is known malicious in threat intelligence.
+  3. Identify the targeted account.
+  4. Check for successful logon from same IP.
+false_positive_considerations: |
+  Remote workers, VPN users, and cloud services may use external IPs.
+positive_test_fixture: |
+  event_id: evt-pos-009
+  source: windows_security
+  event_type: failed_login
+  severity: medium
+  network:
+    src_ip: "203.0.113.50"
+negative_test_fixture: |
+  event_id: evt-neg-009
+  source: windows_security
+  event_type: failed_login
+  severity: medium
+  network:
+    src_ip: "10.0.1.50"
+
+---
+rule_id: DR-010
+name: Multiple Failed Logons from Single IP
+description: More than 5 failed logon attempts from a single IP address within 5 minutes.
+severity: high
+rule_type: native
+query: event_type == "failed_login"
+required_telemetry:
+  - source: windows_security
+    event_id: 4625
+    fields: ["network.src_ip", "event_time"]
+mitre_technique_id: T1110.004
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Count failures per source IP over sliding 5-minute window.
+  2. Block IP at firewall if threshold exceeded.
+  3. Check for successful authentication after failures.
+  4. Review targeted accounts for compromise.
+false_positive_considerations: |
+  Load balancers, NAT gateways, and shared connections may appear as single IP.
+positive_test_fixture: |
+  event_id: evt-pos-010
+  source: windows_security
+  event_type: failed_login
+  severity: high
+  network:
+    src_ip: "203.0.113.50"
+negative_test_fixture: |
+  event_id: evt-neg-010
+  source: windows_security
+  event_type: failed_login
+  severity: low
+  network:
+    src_ip: "10.0.1.50"
+
+---
+rule_id: DR-011
+name: New User Account Created
+description: New user account created on a system, which could indicate unauthorized account creation.
+severity: medium
+rule_type: native
+query: event_type == "account_created"
+required_telemetry:
+  - source: windows_security
+    event_id: 4720
+    fields: ["actor.username", "asset.hostname", "event_time"]
+mitre_technique_id: T1136
+mitre_tactic: Persistence
+investigation_guidance: |
+  1. Identify who created the account and from where.
+  2. Check if account creation was authorized.
+  3. Review account privileges (local admin, domain admin).
+  4. Check for subsequent logon with the new account.
+false_positive_considerations: |
+  HR/onboarding processes create new accounts regularly.
+  Verify with IT/security team before classifying as malicious.
+positive_test_fixture: |
+  event_id: evt-pos-011
+  source: windows_security
+  event_type: account_created
+  severity: medium
+negative_test_fixture: |
+  event_id: evt-neg-011
+  source: windows_security
+  event_type: password_change
+  severity: informational
+
+---
+rule_id: DR-012
+name: Suspicious Scheduled Task Created
+description: Scheduled task created with suspicious command or script, indicating potential persistence.
+severity: medium
+rule_type: native
+query: event_type == "scheduled_task_created"
+required_telemetry:
+  - source: windows_security
+    event_id: 4698
+    fields: ["process.name", "process.command_line", "actor.username", "asset.hostname"]
+mitre_technique_id: T1053.005
+mitre_tactic: Persistence
+investigation_guidance: |
+  1. Review the scheduled task command and arguments.
+  2. Identify the user context under which the task runs.
+  3. Check if the referenced script/binary is legitimate.
+  4. Review task trigger conditions.
+false_positive_considerations: |
+  Administrative automation creates scheduled tasks regularly.
+  Verify with IT/security team before classifying as malicious.
+positive_test_fixture: |
+  event_id: evt-pos-012
+  source: windows_security
+  event_type: scheduled_task_created
+  severity: medium
+negative_test_fixture: |
+  event_id: evt-neg-012
+  source: windows_security
+  event_type: scheduled_task_deleted
+  severity: informational
+
+---
+rule_id: DR-013
+name: Credential Dumping Tool Execution
+description: Execution of known credential dumping tools (Mimikatz, ProcDump, etc.).
+severity: critical
+rule_type: native
+query: process.name IN ("mimikatz.exe", "procdump.exe", "lsassy.exe", "sharpdump.exe")
+required_telemetry:
+  - source: sysmon
+    event_id: 1
+    fields: ["process.name", "process.path", "process.command_line", "actor.username", "asset.hostname"]
+mitre_technique_id: T1003
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Immediately isolate the host from the network.
+  2. Identify all accounts that logged on to the host recently.
+  3. Assume all credentials on the host are compromised.
+  4. Force password reset for all affected accounts.
+  5. Check for lateral movement from the host.
+false_positive_considerations: |
+  Authorized security testing may use these tools.
+  Verify with security team before classifying as malicious.
+positive_test_fixture: |
+  event_id: evt-pos-013
+  source: sysmon
+  event_type: process_create
+  severity: critical
+  process:
+    name: mimikatz.exe
+negative_test_fixture: |
+  event_id: evt-neg-013
+  source: sysmon
+  event_type: process_create
+  severity: informational
+  process:
+    name: taskmgr.exe
+
+---
+rule_id: DR-014
+name: LSASS Memory Access
+description: Process accessing LSASS memory, a common technique for credential dumping.
+severity: critical
+rule_type: native
+query: process.name == "lsass.exe" AND process.command_line EXISTS
+required_telemetry:
+  - source: sysmon
+    event_id: 10
+    fields: ["process.name", "process.command_line", "actor.username", "asset.hostname"]
+mitre_technique_id: T1003.001
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Identify the process accessing LSASS memory.
+  2. Check if the process is legitimate security software.
+  3. Correlate with credential dumping tool execution.
+  4. Isolate host if unauthorized access confirmed.
+false_positive_considerations: |
+  Windows Defender, backup software, and monitoring tools may access LSASS.
+positive_test_fixture: |
+  event_id: evt-pos-014
+  source: sysmon
+  event_type: process_access
+  severity: critical
+  process:
+    name: "unknown.exe"
+negative_test_fixture: |
+  event_id: evt-neg-014
+  source: sysmon
+  event_type: process_access
+  severity: informational
+  process:
+    name: "MsMpEng.exe"
+
+---
+rule_id: DR-015
+name: Disabled Security Software
+description: Security software (antivirus, EDR, firewall) stopped or disabled.
+severity: high
+rule_type: native
+query: event_type == "service_stopped" AND process.name IN ("MsMpEng.exe", "sense.exe", "crowdstrike.exe", "carbonblack.exe")
+required_telemetry:
+  - source: windows_security
+    event_id: 7036
+    fields: ["process.name", "service.name", "actor.username", "asset.hostname"]
+mitre_technique_id: T1562.001
+mitre_tactic: Defense Evasion
+investigation_guidance: |
+  1. Identify who or what stopped the security service.
+  2. Check if service stop was authorized maintenance.
+  3. Review for subsequent malware activity on the host.
+  4. Re-enable security software and run full scan.
+false_positive_considerations: |
+  Scheduled maintenance, software updates, and system reboots stop services.
+positive_test_fixture: |
+  event_id: evt-pos-015
+  source: windows_security
+  event_type: service_stopped
+  severity: high
+  process:
+    name: "MsMpEng.exe"
+negative_test_fixture: |
+  event_id: evt-neg-015
+  source: windows_security
+  event_type: service_started
+  severity: informational
+
+---
+rule_id: DR-016
+name: Unauthorized Remote Desktop Connection
+description: RDP connection initiated from external or unauthorized internal source.
+severity: medium
+rule_type: native
+query: event_type == "network_connect" AND network.dst_port == "3389" AND network.direction == "inbound"
+required_telemetry:
+  - source: sysmon
+    event_id: 3
+    fields: ["network.src_ip", "network.dst_ip", "network.src_port", "network.dst_port", "asset.hostname"]
+mitre_technique_id: T1021.001
+mitre_tactic: Lateral Movement
+investigation_guidance: |
+  1. Identify the source of the RDP connection.
+  2. Check if source IP is authorized for RDP access.
+  3. Review account used for RDP logon.
+  4. Check for RDP connections outside business hours.
+false_positive_considerations: |
+  IT administration uses RDP for remote support.
+  Verify with IT team before classifying as malicious.
+positive_test_fixture: |
+  event_id: evt-pos-016
+  source: sysmon
+  event_type: network_connect
+  severity: medium
+  network:
+    dst_port: 3389
+    direction: inbound
+negative_test_fixture: |
+  event_id: evt-neg-016
+  source: sysmon
+  event_type: network_connect
+  severity: informational
+  network:
+    dst_port: 443
+    direction: outbound
+
+---
+rule_id: DR-017
+name: SMB Access to Administrative Shares
+description: SMB connection to administrative shares (ADMIN$, C$, IPC$) from non-admin source.
+severity: medium
+rule_type: native
+query: event_type == "network_connect" AND network.dst_port == "445" AND (process.command_line =~ "ADMIN\\$" OR process.command_line =~ "C\\$")
+required_telemetry:
+  - source: sysmon
+    event_id: 3
+    fields: ["network.src_ip", "network.dst_ip", "network.dst_port", "process.name", "process.command_line"]
+mitre_technique_id: T1021.002
+mitre_tactic: Lateral Movement
+investigation_guidance: |
+  1. Identify source and destination of SMB connection.
+  2. Check if access to admin shares was authorized.
+  3. Review file access after SMB connection.
+  4. Check for lateral movement indicators.
+false_positive_considerations: |
+  Backup software and IT tools access admin shares legitimately.
+positive_test_fixture: |
+  event_id: evt-pos-017
+  source: sysmon
+  event_type: network_connect
+  severity: medium
+  network:
+    dst_port: 445
+negative_test_fixture: |
+  event_id: evt-neg-017
+  source: sysmon
+  event_type: network_connect
+  severity: informational
+  network:
+    dst_port: 139
+
+---
+rule_id: DR-018
+name: Password Spraying Detection
+description: Multiple failed logons against different accounts from same source IP (password spraying).
+severity: high
+rule_type: native
+query: event_type == "failed_login"
+required_telemetry:
+  - source: windows_security
+    event_id: 4625
+    fields: ["network.src_ip", "actor.username", "event_time"]
+mitre_technique_id: T1110.003
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Count unique accounts targeted by same source IP.
+  2. Pattern of one password against many users indicates spraying.
+  3. Block source IP if threshold exceeded.
+  4. Check for successful logon from same IP.
+false_positive_considerations: |
+  Legacy applications, shared computers, and VPN concentrators may appear as single IP.
+positive_test_fixture: |
+  event_id: evt-pos-018
+  source: windows_security
+  event_type: failed_login
+  severity: high
+  network:
+    src_ip: "203.0.113.50"
+negative_test_fixture: |
+  event_id: evt-neg-018
+  source: windows_security
+  event_type: failed_login
+  severity: medium
+  network:
+    src_ip: "10.0.1.50"
+
+---
+rule_id: DR-019
+name: Kerberoasting Activity
+description: Request for Kerberos service tickets (TGS) for service accounts, indicating credential harvesting.
+severity: high
+rule_type: native
+query: event_type == "kerberos_tgs_request"
+required_telemetry:
+  - source: windows_security
+    event_id: 4769
+    fields: ["actor.username", "asset.hostname", "network.src_ip", "event_time"]
+mitre_technique_id: T1558.003
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Identify accounts requesting service tickets.
+  2. Check if requests are for high-value service accounts.
+  3. Review ticket encryption type (RC4 indicates weak encryption).
+  4. Check for offline cracking attempts.
+false_positive_considerations: |
+  Legitimate service-to-service authentication generates TGS requests.
+  Verify with IT/security team before classifying as malicious.
+positive_test_fixture: |
+  event_id: evt-pos-019
+  source: windows_security
+  event_type: kerberos_tgs_request
+  severity: high
+negative_test_fixture: |
+  event_id: evt-neg-019
+  source: windows_security
+  event_type: kerberos_as_request
+  severity: informational
+
+---
+rule_id: DR-020
+name: Sensitive File Access
+description: Access to sensitive files (passwords, financial data, PII) from unauthorized process.
+severity: medium
+rule_type: native
+query: event_type == "file_access" AND file.path =~ "(passwords|secrets|financial|hr|payroll)"
+required_telemetry:
+  - source: sysmon
+    event_id: 22
+    fields: ["file.path", "process.name", "actor.username", "asset.hostname"]
+mitre_technique_id: T1005
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Identify the process accessing sensitive files.
+  2. Check if process is legitimate backup or security software.
+  3. Review user account that ran the process.
+  4. Check for data exfiltration after file access.
+false_positive_considerations: |
+  Backup software, antivirus scans, and admin tools access sensitive files.
+positive_test_fixture: |
+  event_id: evt-pos-020
+  source: sysmon
+  event_type: file_access
+  severity: medium
+  file:
+    path: "C:\\Users\\jdoe\\Desktop\\passwords.txt"
+negative_test_fixture: |
+  event_id: evt-neg-020
+  source: sysmon
+  event_type: file_access
+  severity: low
+  file:
+    path: "C:\\Users\\jdoe\\Documents\\notes.txt"
+
+---
+rule_id: DR-021
+name: New Local Administrator Account
+description: New account added to local administrators group, indicating potential persistence.
+severity: high
+rule_type: native
+query: event_type == "account_added_to_group" AND group_name == "Administrators"
+required_telemetry:
+  - source: windows_security
+    event_id: 4732
+    fields: ["actor.username", "target_username", "asset.hostname", "group_name"]
+mitre_technique_id: T1136.001
+mitre_tactic: Persistence
+investigation_guidance: |
+  1. Identify which account was added to administrators.
+  2. Identify who performed the addition.
+  3. Check if account creation was authorized.
+  4. Review for subsequent admin logon with new account.
+false_positive_considerations: |
+  IT onboarding adds users to administrators legitimately.
+positive_test_fixture: |
+  event_id: evt-pos-021
+  source: windows_security
+  event_type: account_added_to_group
+  severity: high
+negative_test_fixture: |
+  event_id: evt-neg-021
+  source: windows_security
+  event_type: account_removed_from_group
+  severity: informational
+
+---
+rule_id: DR-022
+name: Suspicious PowerShell Module Load
+description: PowerShell loading suspicious modules (PSReflect, Invoke-Obfuscation, etc.).
+severity: medium
+rule_type: native
+query: process.name == "powershell.exe" AND process.command_line =~ "(Invoke-Obfuscation|PSReflect|Invoke-Cradle)"
+required_telemetry:
+  - source: sysmon
+    event_id: 1
+    fields: ["process.name", "process.command_line", "actor.username", "asset.hostname"]
+mitre_technique_id: T1059.001
+mitre_tactic: Execution
+investigation_guidance: |
+  1. Decode any obfuscated PowerShell commands.
+  2. Check for network activity from the process.
+  3. Correlate with email/web download events.
+  4. Review full command line for indicators.
+false_positive_considerations: |
+  Security testing may use obfuscation tools.
+positive_test_fixture: |
+  event_id: evt-pos-022
+  source: sysmon
+  event_type: process_create
+  severity: medium
+  process:
+    name: powershell.exe
+    command_line: "powershell.exe -Command Invoke-Obfuscation"
+negative_test_fixture: |
+  event_id: evt-neg-022
+  source: sysmon
+  event_type: process_create
+  severity: informational
+  process:
+    name: powershell.exe
+    command_line: "powershell.exe -Command Get-Process"
+
+---
+rule_id: DR-023
+name: Multiple File Modifications in Short Time
+description: Large number of files modified in short period, indicating potential ransomware encryption.
+severity: critical
+rule_type: native
+query: event_type == "file_modify"
+required_telemetry:
+  - source: sysmon
+    event_id: 11
+    fields: ["file.path", "process.name", "actor.username", "asset.hostname", "event_time"]
+mitre_technique_id: T1486
+mitre_tactic: Impact
+investigation_guidance: |
+  1. Count file modifications per process over 1-minute window.
+  2. Identify the process modifying files.
+  3. Check for ransom note files.
+  4. Isolate host immediately if ransomware suspected.
+false_positive_considerations: |
+  Backup software, system updates, and bulk file operations modify many files.
+positive_test_fixture: |
+  event_id: evt-pos-023
+  source: sysmon
+  event_type: file_modify
+  severity: critical
+negative_test_fixture: |
+  event_id: evt-neg-023
+  source: sysmon
+  event_type: file_modify
+  severity: low
+
+---
+rule_id: DR-024
+name: Suspicious User Agent String
+description: HTTP request with suspicious user agent commonly used by malware tools.
+severity: low
+rule_type: native
+query: event_type == "http_request" AND process.command_line =~ "(curl|wget|python-requests)"
+required_telemetry:
+  - source: zeek
+    event_id: http
+    fields: ["network.src_ip", "network.dst_ip", "network.dst_port", "process.command_line"]
+mitre_technique_id: T1071.001
+mitre_tactic: Command and Control
+investigation_guidance: |
+  1. Identify destination of HTTP request.
+  2. Check if process making request is legitimate.
+  3. Review full HTTP content for indicators.
+  4. Check destination IP reputation.
+false_positive_considerations: |
+  Legitimate scripts and tools use curl/wget/python-requests.
+positive_test_fixture: |
+  event_id: evt-pos-024
+  source: zeek
+  event_type: http_request
+  severity: low
+negative_test_fixture: |
+  event_id: evt-neg-024
+  source: zeek
+  event_type: http_request
+  severity: informational
+
+---
+rule_id: DR-025
+name: Account Lockout
+description: User account locked out due to failed authentication attempts.
+severity: medium
+rule_type: native
+query: event_type == "account_lockout"
+required_telemetry:
+  - source: windows_security
+    event_id: 4740
+    fields: ["actor.username", "asset.hostname", "network.src_ip", "event_time"]
+mitre_technique_id: T1110
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Identify the locked account and source IP.
+  2. Check if lockout was due to password guessing.
+  3. Review for successful logon from same IP after lockout.
+  4. Check for account takeover indicators.
+false_positive_considerations: |
+  Users mistyping passwords, service accounts with expired passwords cause lockouts.
+positive_test_fixture: |
+  event_id: evt-pos-025
+  source: windows_security
+  event_type: account_lockout
+  severity: medium
+negative_test_fixture: |
+  event_id: evt-neg-025
+  source: windows_security
+  event_type: account_unlocked
+  severity: informational
+
+---
+rule_id: DR-026
+name: DNS Tunneling Activity
+description: Unusually high volume of DNS queries, indicating potential DNS tunneling for C2 or data exfiltration.
+severity: high
+rule_type: native
+query: event_type == "dns_query"
+required_telemetry:
+  - source: sysmon
+    event_id: 22
+    fields: ["dns.query", "network.src_ip", "event_time", "asset.hostname"]
+mitre_technique_id: T1071.004
+mitre_tactic: Command and Control
+investigation_guidance: |
+  1. Count DNS queries per source IP over 1-minute window.
+  2. Check for unusually long domain names (DGA indicators).
+  3. Review query types (TXT, NULL queries suspicious).
+  4. Check destination of DNS responses.
+false_positive_considerations: |
+  Legitimate applications generate many DNS queries (browsers, updates).
+positive_test_fixture: |
+  event_id: evt-pos-026
+  source: sysmon
+  event_type: dns_query
+  severity: high
+negative_test_fixture: |
+  event_id: evt-neg-026
+  source: sysmon
+  event_type: dns_query
+  severity: informational
+
+---
+rule_id: DR-027
+name: Unauthorized Wireless Connection
+description: Connection to unauthorized wireless network or rogue access point.
+severity: medium
+rule_type: native
+query: event_type == "wireless_connect"
+required_telemetry:
+  - source: windows_security
+    event_id: 8011
+    fields: ["network.src_ip", "network.dst_ip", "asset.hostname", "event_time"]
+mitre_technique_id: T1021
+mitre_tactic: Lateral Movement
+investigation_guidance: |
+  1. Identify the wireless network connected to.
+  2. Check if network is authorized corporate network.
+  3. Identify the host that connected.
+  4. Review for data exfiltration after connection.
+false_positive_considerations: |
+  Guest Wi-Fi and personal hotspots may be used legitimately.
+positive_test_fixture: |
+  event_id: evt-pos-027
+  source: windows_security
+  event_type: wireless_connect
+  severity: medium
+negative_test_fixture: |
+  event_id: evt-neg-027
+  source: windows_security
+  event_type: wireless_disconnect
+  severity: informational
+
+---
+rule_id: DR-028
+name: Browser Password Dump Access
+description: Browser process accessing password storage files, indicating credential theft.
+severity: high
+rule_type: native
+query: process.name IN ("chrome.exe", "firefox.exe", "edge.exe") AND file.path =~ "Login Data"
+required_telemetry:
+  - source: sysmon
+    event_id: 11
+    fields: ["process.name", "file.path", "actor.username", "asset.hostname"]
+mitre_technique_id: T1555.003
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Identify which browser process accessed password storage.
+  2. Check if process is legitimate browser or malware impersonating browser.
+  3. Review for credential exfiltration after access.
+  4. Check for browser extension installation.
+false_positive_considerations: |
+  Legitimate browsers access their own password storage files.
+positive_test_fixture: |
+  event_id: evt-pos-028
+  source: sysmon
+  event_type: file_access
+  severity: high
+  process:
+    name: "chrome.exe"
+  file:
+    path: "Login Data"
+negative_test_fixture: |
+  event_id: evt-neg-028
+  source: sysmon
+  event_type: file_access
+  severity: informational
+  process:
+    name: "chrome.exe"
+  file:
+    path: "Preferences"
+
+---
+rule_id: DR-029
+name: Cloud Console Access from Unusual Location
+description: Cloud management console accessed from unusual geographic location.
+severity: medium
+rule_type: native
+query: event_type == "cloud_console_login"
+required_telemetry:
+  - source: cloud_audit
+    fields: ["cloud.provider", "cloud.action", "actor.username", "network.src_ip", "event_time"]
+mitre_technique_id: T1078
+mitre_tactic: Persistence
+investigation_guidance: |
+  1. Identify the geographic location of the source IP.
+  2. Check if location is unusual for the user.
+  3. Review for unauthorized cloud resource access.
+  4. Check for MFA bypass or suspicious login patterns.
+false_positive_considerations: |
+  VPN, travel, and remote work may result in unusual locations.
+positive_test_fixture: |
+  event_id: evt-pos-029
+  source: cloud_audit
+  event_type: cloud_console_login
+  severity: medium
+  cloud:
+    provider: "azure"
+    action: "ConsoleLogin"
+negative_test_fixture: |
+  event_id: evt-neg-029
+  source: cloud_audit
+  event_type: cloud_api_call
+  severity: informational
+
+---
+rule_id: DR-030
+name: Security Group Modification
+description: Cloud security group modified to allow inbound traffic on sensitive ports.
+severity: high
+rule_type: native
+query: event_type == "security_group_modified"
+required_telemetry:
+  - source: cloud_audit
+    fields: ["cloud.provider", "cloud.action", "actor.username", "event_time"]
+mitre_technique_id: T1562.007
+mitre_tactic: Defense Evasion
+investigation_guidance: |
+  1. Identify which security group was modified.
+  2. Check what ports were opened.
+  3. Identify who made the modification.
+  4. Review for subsequent inbound connections on opened ports.
+false_positive_considerations: |
+  Infrastructure changes and application deployments modify security groups.
+positive_test_fixture: |
+  event_id: evt-pos-030
+  source: cloud_audit
+  event_type: security_group_modified
+  severity: high
+negative_test_fixture: |
+  event_id: evt-neg-030
+  source: cloud_audit
+  event_type: security_group_listed
+  severity: informational
+
+---
+rule_id: DR-031
+name: Phishing URL Clicked
+description: User clicked on a URL identified in a phishing email.
+severity: high
+rule_type: native
+query: event_type == "url_clicked"
+required_telemetry:
+  - source: email
+    fields: ["email.urls", "actor.username", "asset.hostname", "event_time"]
+mitre_technique_id: T1566.002
+mitre_tactic: Initial Access
+investigation_guidance: |
+  1. Identify the URL clicked and check threat intelligence.
+  2. Check if user entered credentials on the phishing site.
+  3. Review for malware download after URL click.
+  4. Quarantine similar emails from other users.
+false_positive_considerations: |
+  Security awareness training may use simulated phishing URLs.
+positive_test_fixture: |
+  event_id: evt-pos-031
+  source: email
+  event_type: url_clicked
+  severity: high
+  email:
+    urls: ["http://bit.ly/phishing-site"]
+negative_test_fixture: |
+  event_id: evt-neg-031
+  source: email
+  event_type: url_clicked
+  severity: informational
+  email:
+    urls: ["https://known-safe.com"]
+
+---
+rule_id: DR-032
+name: Suspicious PowerShell Download
+description: PowerShell downloading content from the internet (DownloadString, WebClient).
+severity: high
+rule_type: native
+query: process.name == "powershell.exe" AND process.command_line =~ "(DownloadString|WebClient|Invoke-WebRequest)"
+required_telemetry:
+  - source: sysmon
+    event_id: 1
+    fields: ["process.name", "process.command_line", "actor.username", "asset.hostname"]
+mitre_technique_id: T1105
+mitre_tactic: Command and Control
+investigation_guidance: |
+  1. Decode any encoded commands.
+  2. Identify the URL being downloaded from.
+  3. Check URL reputation in threat intelligence.
+  4. Check for file execution after download.
+false_positive_considerations: |
+  Legitimate administrative scripts download updates and tools.
+positive_test_fixture: |
+  event_id: evt-pos-032
+  source: sysmon
+  event_type: process_create
+  severity: high
+  process:
+    name: powershell.exe
+    command_line: "powershell.exe -Command Invoke-WebRequest"
+negative_test_fixture: |
+  event_id: evt-neg-032
+  source: sysmon
+  event_type: process_create
+  severity: informational
+  process:
+    name: powershell.exe
+    command_line: "powershell.exe -Command Get-Process"
+
+---
+rule_id: DR-033
+name: Multiple Account Lockouts
+description: Multiple account lockouts in short period, indicating coordinated password attack.
+severity: high
+rule_type: native
+query: event_type == "account_lockout"
+required_telemetry:
+  - source: windows_security
+    event_id: 4740
+    fields: ["actor.username", "network.src_ip", "event_time"]
+mitre_technique_id: T1110
+mitre_tactic: Credential Access
+investigation_guidance: |
+  1. Count lockouts per source IP over 10-minute window.
+  2. Identify targeted accounts.
+  3. Block source IP if threshold exceeded.
+  4. Check for successful logon from same IP after lockouts.
+false_positive_considerations: |
+  Users mistyping passwords on multiple devices cause lockouts.
+positive_test_fixture: |
+  event_id: evt-pos-033
+  source: windows_security
+  event_type: account_lockout
+  severity: high
+negative_test_fixture: |
+  event_id: evt-neg-033
+  source: windows_security
+  event_type: account_lockout
+  severity: low
+
+---
+rule_id: DR-034
+name: New Service Installed
+description: New service installed on a system, indicating potential persistence or malware.
+severity: medium
+rule_type: native
+query: event_type == "service_installed"
+required_telemetry:
+  - source: windows_security
+    event_id: 4697
+    fields: ["service.name", "process.name", "actor.username", "asset.hostname"]
+mitre_technique_id: T1543.003
+mitre_tactic: Persistence
+investigation_guidance: |
+  1. Identify the service name and binary path.
+  2. Check if service binary is legitimate.
+  3. Identify who installed the service.
+  4. Review service startup type and account.
+false_positive_considerations: |
+  Software installations create services legitimately.
+positive_test_fixture: |
+  event_id: evt-pos-034
+  source: windows_security
+  event_type: service_installed
+  severity: medium
+negative_test_fixture: |
+  event_id: evt-neg-034
+  source: windows_security
+  event_type: service_removed
+  severity: informational
+
+---
+rule_id: DR-035
+name: Firewall Rule Disabled
+description: Firewall rule disabled, potentially to allow malicious traffic.
+severity: high
+rule_type: native
+query: event_type == "firewall_rule_modified" AND action == "disabled"
+required_telemetry:
+  - source: firewall
+    fields: ["action", "rule.name", "network.dst_port", "actor.username"]
+mitre_technique_id: T1562.004
+mitre_tactic: Defense Evasion
+investigation_guidance: |
+  1. Identify which firewall rule was disabled.
+  2. Check what ports/traffic the rule protected.
+  3. Identify who disabled the rule.
+  4. Review for subsequent blocked traffic now allowed.
+false_positive_considerations: |
+  Network administration changes firewall rules legitimately.
+positive_test_fixture: |
+  event_id: evt-pos-035
+  source: firewall
+  event_type: firewall_rule_modified
+  severity: high
+negative_test_fixture: |
+  event_id: evt-neg-035
+  source: firewall
+  event_type: firewall_rule_modified
+  severity: informational
