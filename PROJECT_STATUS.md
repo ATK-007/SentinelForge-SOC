@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-12 / 43 steps complete (28%)
+13 / 43 steps complete (30%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -37,7 +37,8 @@ Step 9 — Integrate Microsoft Sentinel and Defender XDR (COMPLETE)
 Step 10 — Add network security monitoring (COMPLETE)
 Step 11 — Build centralized log ingestion (COMPLETE)
 Step 12 — Build the detection engineering engine (COMPLETE)
-Step 13 — Integrate threat intelligence (PENDING)
+Step 13 — Integrate threat intelligence (COMPLETE)
+Step 14 — Implement MITRE ATT&CK mapping (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -189,11 +190,26 @@ Step 13 — Integrate threat intelligence (PENDING)
   - Detection API: 15 routes under /api/v1/detection (rules CRUD, enable/disable, evaluate, executions, coverage)
   - MITRE ATT&CK coverage matrix endpoint
   - Backend tests: 141 passed (17 new detection tests), ~86% coverage
+- Step 13 — Threat intelligence integration:
+  - ThreatIntelService: unified enrichment service with multiple connectors
+  - VirusTotalConnector: IP, domain, URL, file hash reputation via VirusTotal API v3
+  - AbuseIPDBConnector: IP reputation and confidence scoring
+  - MISPConnector: Indicator sharing and threat intelligence lookups
+  - LocalIndicatorStore: Custom IOC store for local indicators
+  - Indicator normalization: IP, domain, URL, hash type detection
+  - Confidence scoring and reputation aggregation across sources
+  - Caching with TTL-based expiration (1 hour default)
+  - API rate-limit handling with retry
+  - Simulation mode: clearly labeled synthetic results (is_simulated=true)
+  - Never uploads confidential files to public intelligence services
+  - External integrations disabled by default (ENABLE_VIRUSTOTAL, ENABLE_ABUSEIPDB, ENABLE_MISP)
+  - Intelligence API: 8 routes under /api/v1/intelligence (lookup, batch, indicators, health, metrics, types)
+  - Backend tests: 170 passed (29 new intelligence tests), ~86% coverage
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 2 Step 12 complete. All 141 tests pass (4 need PostgreSQL via Docker).
-Detection engineering engine with 35 validated rules and MITRE ATT&CK mapping implemented.
-Ready for Step 13 (threat intelligence integration).
+Dec 18 2026 — Phase 2 Step 13 complete. All 170 tests pass (4 ingestion tests need PostgreSQL via Docker).
+Threat intelligence enrichment with VirusTotal, AbuseIPDB, MISP connectors and local indicator store implemented.
+Ready for Step 14 (MITRE ATT&CK mapping).

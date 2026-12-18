@@ -392,3 +392,10 @@ api_router.include_router(detection_router)
 from app.api.v1.ingestion import router as ingestion_router
 
 api_router.include_router(ingestion_router)
+
+# ---------------------------------------------------------------------------
+# Threat intelligence
+# ---------------------------------------------------------------------------
+from app.api.v1.intelligence import router as intelligence_router
+
+api_router.include_router(intelligence_router)

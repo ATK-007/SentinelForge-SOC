@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     ENABLE_ZEEK: bool = Field(default=False)
     ENABLE_SYSMON: bool = Field(default=False)
     ENABLE_FIREWALL: bool = Field(default=False)
+    ENABLE_VIRUSTOTAL: bool = Field(default=False)
+    ENABLE_ABUSEIPDB: bool = Field(default=False)
+    ENABLE_MISP: bool = Field(default=False)
 
     # Threat intelligence (optional, credentials never committed)
     VIRUSTOTAL_API_KEY: Optional[str] = Field(default=None)
