@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-8 / 43 steps complete (19%)
+9 / 43 steps complete (21%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -33,7 +33,8 @@ Step 5 — Build the backend and database (COMPLETE)
 Step 6 — Implement enterprise authentication and security (COMPLETE)
 Step 7 — Build a realistic SOC simulation environment (COMPLETE)
 Step 8 — Integrate Wazuh and Sysmon (COMPLETE)
-Step 9 — Integrate Microsoft Sentinel and Defender XDR (PENDING)
+Step 9 — Integrate Microsoft Sentinel and Defender XDR (COMPLETE)
+Step 10 — Add network security monitoring (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -115,11 +116,29 @@ Step 9 — Integrate Microsoft Sentinel and Defender XDR (PENDING)
     (list, health, connect, disconnect, fetch, alerts GET variant)
   - ENABLE_SYSMON setting added to config and .env.example
   - Backend tests: 70 passed (20 new connector tests), ~86% coverage
+- Step 9 — Microsoft Sentinel and Defender XDR integration:
+  - MicrosoftSentinelConnector: Azure AD OAuth2 client credentials authentication
+  - MicrosoftDefenderXDRConnector: Azure AD OAuth2 client credentials authentication
+  - Security alert retrieval with pagination and rate-limit handling (429 retry)
+  - Incident retrieval and synchronization (simulation + live modes)
+  - Advanced hunting queries (KQL) via Azure Security Insights / Defender advanced hunting
+  - Endpoint inventory (Defender XDR only)
+  - Synchronization checkpoints for incremental sync
+  - Structured error reporting
+  - Severity mapping (High/Medium/Low/Informational → high/medium/low/informational)
+  - Simulation mode: clearly labeled synthetic data (is_simulated=true)
+  - Live mode: real Azure REST API calls with bearer token auth
+  - Mock connectors work without Microsoft cloud access
+  - Live integration disabled by default (ENABLE_SENTINEL=false, ENABLE_DEFENDER=false)
+  - Connector status: live | simulated | disabled | disconnected
+  - Never invents Microsoft API responses or claims untested integrations
+  - Connector operations API extended: 4 connectors in registry (wazuh, sysmon, microsoft_sentinel, microsoft_defender_xdr)
+  - Backend tests: 91 passed (21 new Microsoft connector tests), ~86% coverage
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 2 Step 8 complete. All 70 tests pass. Wazuh and Sysmon connectors
-implemented with simulation mode default, live mode optional, clear status labeling.
-Ready for Step 9 (Microsoft Sentinel and Defender XDR integration).
+Dec 18 2026 — Phase 2 Step 9 complete. All 91 tests pass. Microsoft Sentinel and Defender XDR connectors
+implemented with Azure AD OAuth2, simulation mode default, live mode optional, clear status labeling.
+Ready for Step 10 (network security monitoring — Suricata, Zeek, firewall logs).

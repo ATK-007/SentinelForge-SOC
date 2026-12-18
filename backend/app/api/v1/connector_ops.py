@@ -20,6 +20,8 @@ from app.connectors import (
     BaseConnector,
     ConnectorAlert,
     ConnectorStatus,
+    defender_connector,
+    sentinel_connector,
     sysmon_connector,
     wazuh_connector,
 )
@@ -30,6 +32,8 @@ router = APIRouter(prefix="/connectors", tags=["connector-operations"])
 CONNECTOR_REGISTRY: dict[str, BaseConnector] = {
     "wazuh": wazuh_connector,
     "sysmon": sysmon_connector,
+    "microsoft_sentinel": sentinel_connector,
+    "microsoft_defender_xdr": defender_connector,
 }
 
 
