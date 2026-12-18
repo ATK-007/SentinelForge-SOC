@@ -1,0 +1,56 @@
+%%{init: {'theme': 'dark', 'themeVariables': { 'primaryColor': '#00d4aa', 'secondaryColor': '#38bdf8', 'tertiaryColor': '#f472b6' }}}%%
+
+flowchart TD
+    subgraph TELEMETRY["Telemetry Sources"]
+        ENDPOINT[Endpoint<br/>Sysmon, Windows events, Linux auth]
+        NETWORK[Network<br/>Suricata EVE, Zeek, firewall logs]
+        IDENTITY[Identity<br/>AD auth, email, cloud audit]
+        CLOUD[Cloud<br/>Azure AD, Microsoft 365 audit]
+    end
+
+    subgraph INGEST["Ingestion & Normalization Layer"]
+        API[REST Ingestion API]
+        NORM[Event Normalization Pipeline]
+        SCHEMA[Common Event Schema<br/>OCSF-inspired]
+        DLQ[Dead-letter queue]
+    end
+
+    subgraph CORE["SentinelForge Core<br/>FastAPI + PostgreSQL + Redis + Celery"]
+        AUTH[Authentication & RBAC]
+        DETECT[Detection Engine<br/>Sigma, KQL, YARA]
+        CORR[Event Correlation<br>& Risk Scoring]
+        TI[Threat Intel<br/>VirusTotal, AbuseIPDB, MISP]
+        MITRE[MITRE ATT&CK Mapping]
+        UBA[User & Entity<br>Behavior Analytics]
+        INC[Incident & SLA<br>Management]
+        SOAR[SOAR Playbook Engine]
+        AI[AI SOC Copilot<br/>NVIDIA API, optional]
+    end
+
+    subgraph SIEM_EDR["External SIEM / EDR Connectors<br/>(optional, simulated by default)"]
+        WAZUH[Wazuh]
+        SENTINEL[Microsoft Sentinel]
+        DEFENDER[Microsoft Defender XDR]
+    end
+
+    subgraph UI["Frontend<br/>React + TypeScript + shadcn/ui"]
+        DASH[SOC Command Center<br/>Dashboard]
+        EVENTS[Event Explorer]
+        INCIDENTS[Incident Management]
+        HUNT[Threat Hunting Workspace]
+        COPILOT[AI Copilot Chat]
+        PLAYBOOKS[SOAR Playbooks]
+        REPORTS[Reports & Analytics]
+    end
+
+    TELEMETRY --> INGEST
+    INGEST --> CORE
+    CORE --> SIEM_EDR
+    CORE --> UI
+    SIEM_EDR -.->|Simulated by default| INGEST
+
+    style TELEMETRY fill:#1f2937,stroke:#3b82f6,stroke-width:2px
+    style INGEST fill:#1f2937,stroke:#10b981,stroke-width:2px
+    style CORE fill:#1f2937,stroke:#00d4aa,stroke-width:2px
+    style SIEM_EDR fill:#1f2937,stroke:#f59e0b,stroke-width:2px
+    style UI fill:#1f2937,stroke:#38bdf8,stroke-width:2px
