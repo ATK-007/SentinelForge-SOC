@@ -1,0 +1,78 @@
+"""SentinelForge FastAPI application entry point.
+
+Creates the FastAPI app, configures middleware (CORS, security headers,
+request ID), and mounts the API routers. Health endpoints are available
+at /health, /health/ready, and /health/ingestion.
+"""
+
+import time
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
+
+from app.core.config import get_settings, Settings
+from app.api.api_v1 import api_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan: startup and shutdown logic."""
+    settings = get_settings()
+    # Startup
+    yield
+    # Shutdown
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+
+    app = FastAPI(
+        title=settings.APP_NAME,
+        version=settings.APP_VERSION,
+        description="Enterprise SOC & AI-Powered Threat Defense Platform",
+        openapi_url=f"{settings.API_V1_STR}/openapi.json",
+        docs_url="/docs",
+        redoc_url="/redoc",
+        lifespan=lifespan,
+    )
+
+    # Security: trusted hosts (restrict in production via env)
+    app.add_middleware(
+        TrustedHostMiddleware,
+        allowed_hosts=["*"] if settings.DEBUG else ["localhost", "127.0.0.1"],
+    )
+
+    # CORS: restrict to configured origins
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.BACKEND_CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["*"],
+    )
+
+    # Request ID + timing middleware (for audit tracing)
+    @app.middleware("http")
+    async def add_request_id_and_timing(request: Request, call_next):
+        request_id = request.headers.get("x-request-id") or __import__("uuid").uuid4().hex
+        start = time.time()
+        response: JSONResponse = await call_next(request)  # type: ignore[assignment]
+        duration_ms = int((time.time() - start) * 1000)
+        response.headers["x-request-id"] = request_id
+        response.headers["x-response-time-ms"] = str(duration_ms)
+        return response
+
+    # Mount API routers
+    app.include_router(api_router)
+
+    # Standalone health endpoints (root-level for load balancers)
+    from app.api.health import router as health_router
+
+    app.include_router(health_router)
+
+    return app
+
+
+app = create_app()

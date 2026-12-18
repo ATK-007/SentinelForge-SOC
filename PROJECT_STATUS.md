@@ -7,13 +7,13 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-3 / 43 steps complete (7%)
+4 / 43 steps complete (9%)
 
 ## Phase tracker
 | Phase | Steps | Status |
 |-------|-------|--------|
 | Phase 1 — Initialization and architecture | Steps 1–3 | Complete |
-| Phase 2 — Core application development | Steps 4–6 | Pending |
+| Phase 2 — Core application development | Steps 4–6 | In progress |
 | Phase 3 — Security monitoring and ingestion | Steps 7–11 | Pending |
 | Phase 4 — Threat detection and intelligence | Steps 12–16 | Pending |
 | Phase 5 — Enterprise SOC operations | Steps 17–19 | Pending |
@@ -28,12 +28,13 @@ Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 Step 1 — Create the project workspace (COMPLETE)
 Step 2 — Master project instruction (COMPLETE — AGENTS.md created)
 Step 3 — Design the complete architecture (COMPLETE)
-Step 4 — Configure the development environment (PENDING)
+Step 4 — Configure the development environment (COMPLETE)
+Step 5 — Build the backend and database (PENDING)
 
 ## Environment state
-- Python 3.9.6 (target 3.12 — no pyenv; backend via Docker python:3.12 image)
-- Node.js v26.15.0, npm 11.21.3
-- Docker 29.10.1, Docker Compose v5.8.1
+- Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
+- Node.js v26.15.0, npm 11.21.3 (frontend deps installed; tsc + vite build pass)
+- Docker 29.10.1, Docker Compose v5.8.1 (compose config validated)
 - Git 2.39.5
 - GitHub CLI (gh) NOT installed
 - PostgreSQL / Redis NOT installed locally (provisioned via Docker Compose)
@@ -55,9 +56,15 @@ Step 4 — Configure the development environment (PENDING)
   - ADR-004-database.md
   - ADR-005-authentication.md
   - ADR-006-simulation-first.md
+- Step 4 — Development environment configured:
+  - Backend: FastAPI app, health endpoints (/health, /health/ready, /health/ingestion), pydantic settings, Alembic placeholder, Dockerfile, requirements.txt — install and load; OpenAPI at /docs (HTTP 200)
+  - Frontend: React 18 + TypeScript + Tailwind + shadcn/ui design tokens, Vite, Recharts, Axios; npm install, tsc --noEmit, vite build all pass
+  - Infrastructure: docker-compose.yml (simulation/with-frontend/lab profiles), .env.example, .dockerignore, frontend/Dockerfile
+  - Makefile: setup, up, down, restart, demo, test, security, screenshots, metadata, publish, portfolio-sync, release, health, logs, shell, clean
+  - .gitignore and .dockerignore protect secrets and local artifacts
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 1 Steps 1–3 complete. Ready for Step 4 (development environment configuration).
+Dec 18 2026 — Phase 1 Step 4 complete. Backend health endpoints respond; frontend builds; Docker Compose config valid; Makefile targets functional. Ready for Step 5 (backend and database).
