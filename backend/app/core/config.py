@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     ENABLE_DEFENDER: bool = Field(default=False)
     ENABLE_SURICATA: bool = Field(default=False)
     ENABLE_ZEEK: bool = Field(default=False)
+    ENABLE_SYSMON: bool = Field(default=False)
 
     # Threat intelligence (optional, credentials never committed)
     VIRUSTOTAL_API_KEY: Optional[str] = Field(default=None)

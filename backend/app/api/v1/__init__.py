@@ -366,6 +366,13 @@ api_router.include_router(
 )
 
 # ---------------------------------------------------------------------------
+# Connector operations (connect/disconnect/health/fetch)
+# ---------------------------------------------------------------------------
+from app.api.v1.connector_ops import router as connector_ops_router
+
+api_router.include_router(connector_ops_router)
+
+# ---------------------------------------------------------------------------
 # Simulation (synthetic telemetry generator)
 # ---------------------------------------------------------------------------
 from app.api.v1.simulation import router as simulation_router

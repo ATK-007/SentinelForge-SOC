@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-7 / 43 steps complete (16%)
+8 / 43 steps complete (19%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -32,7 +32,8 @@ Step 4 — Configure the development environment (COMPLETE)
 Step 5 — Build the backend and database (COMPLETE)
 Step 6 — Implement enterprise authentication and security (COMPLETE)
 Step 7 — Build a realistic SOC simulation environment (COMPLETE)
-Step 8 — Integrate Wazuh and Sysmon (PENDING)
+Step 8 — Integrate Wazuh and Sysmon (COMPLETE)
+Step 9 — Integrate Microsoft Sentinel and Defender XDR (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -98,9 +99,27 @@ Step 8 — Integrate Wazuh and Sysmon (PENDING)
   - 6 API routes under /api/v1/simulation: config (GET/POST), generate, seed, replay, scenarios
   - Fixed IncidentAlert model back_populates relationships (incident, alert)
   - Backend tests: 50 passed (18 new simulation tests), ~86% coverage
+- Step 8 — Wazuh and Sysmon integration:
+  - BaseConnector abstract class with connect/disconnect/health/fetch_alerts interface
+  - ConnectorStatus (live | simulated | disabled | disconnected) and ConnectorAlert data models
+  - WazuhConnector: authenticated REST API communication, alert retrieval with pagination,
+    incremental sync (checkpoint-based), connection health, retry logic, duplicate prevention
+  - Wazuh rule level (0-15) to SentinelForge severity mapping
+  - Simulation mode returns clearly labeled synthetic Wazuh alerts (is_simulated=true)
+  - Live mode connects to real Wazuh manager with bearer token auth
+  - Never claims 'live' status unless tested against actual Wazuh manager
+  - SysmonParser: XML parsing for Event ID 1 (process_create), 3 (network_connect),
+    11 (file_create), 13 (registry_value_set), 22 (dns_query)
+  - SysmonConnector: reads sample-logs/sysmon/*.json (lab mode) or remote VM (live mode)
+  - Connector operations API: 6 routes under /api/v1/connectors
+    (list, health, connect, disconnect, fetch, alerts GET variant)
+  - ENABLE_SYSMON setting added to config and .env.example
+  - Backend tests: 70 passed (20 new connector tests), ~86% coverage
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 2 Step 7 complete. All 50 tests pass. Simulation environment generates reproducible synthetic telemetry across 7 scenarios. Ready for Step 8 (Wazuh and Sysmon integration).
+Dec 18 2026 — Phase 2 Step 8 complete. All 70 tests pass. Wazuh and Sysmon connectors
+implemented with simulation mode default, live mode optional, clear status labeling.
+Ready for Step 9 (Microsoft Sentinel and Defender XDR integration).
