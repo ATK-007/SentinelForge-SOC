@@ -403,3 +403,10 @@ api_router.include_router(mitre_router)
 from app.api.v1.risk_scoring import router as risk_scoring_router
 
 api_router.include_router(risk_scoring_router)
+
+# ---------------------------------------------------------------------------
+# User and Entity Behavior Analytics (UEBA)
+# ---------------------------------------------------------------------------
+from app.api.v1.ueba import router as ueba_router
+
+api_router.include_router(ueba_router)
