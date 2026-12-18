@@ -396,3 +396,10 @@ api_router.include_router(intelligence_router)
 from app.api.v1.mitre import router as mitre_router
 
 api_router.include_router(mitre_router)
+
+# ---------------------------------------------------------------------------
+# Risk scoring and correlation
+# ---------------------------------------------------------------------------
+from app.api.v1.risk_scoring import router as risk_scoring_router
+
+api_router.include_router(risk_scoring_router)

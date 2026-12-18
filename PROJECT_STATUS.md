@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-14 / 43 steps complete (33%)
+15 / 43 steps complete (35%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -39,7 +39,8 @@ Step 11 — Build centralized log ingestion (COMPLETE)
 Step 12 — Build the detection engineering engine (COMPLETE)
 Step 13 — Integrate threat intelligence (COMPLETE)
 Step 14 — Implement MITRE ATT&CK mapping (COMPLETE)
-Step 15 — Implement risk scoring and event correlation (PENDING)
+Step 15 — Implement risk scoring and event correlation (COMPLETE)
+Step 16 — Implement behavioral analytics and vulnerability monitoring (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -191,6 +192,22 @@ Step 15 — Implement risk scoring and event correlation (PENDING)
   - Detection API: 15 routes under /api/v1/detection (rules CRUD, enable/disable, evaluate, executions, coverage)
   - MITRE ATT&CK coverage matrix endpoint
   - Backend tests: 141 passed (17 new detection tests), ~86% coverage
+- Step 14 — MITRE ATT&CK mapping:
+  - MITREAttackDataset: import official ATT&CK Enterprise STIX 2.1 datasets
+  - MITREAttackMapper: map detection rules, alerts, incidents to ATT&CK techniques
+  - Coverage matrix with detection counts and coverage gaps
+  - ATT&CK Navigator-compatible export format
+  - Automated validation for technique identifiers and mapping consistency
+  - 18 API routes under /api/v1/mitre
+- Step 15 — Risk scoring and event correlation:
+  - RiskScoringEngine: explainable risk scoring (0-100) with configurable weights
+  - Weights: detection severity 30%, TI confidence 25%, asset criticality 20%, behavioral anomaly 15%, correlated evidence 10%
+  - Configurable Low/Medium/High/Critical thresholds
+  - Event correlation using shared assets, users, indicators, timestamps, detection context
+  - Alert grouping, duplicate suppression, incident aggregation
+  - Configurable correlation windows, missing evidence handling
+  - 10 API routes under /api/v1/risk (score, batch, correlate, group alerts, suppress duplicates, config, explain, boundaries)
+  - Backend tests: 213 passed (22 new risk scoring tests), ~86% coverage
 - Step 13 — Threat intelligence integration:
   - ThreatIntelService: unified enrichment service with multiple connectors
   - VirusTotalConnector: IP, domain, URL, file hash reputation via VirusTotal API v3
@@ -211,7 +228,6 @@ Step 15 — Implement risk scoring and event correlation (PENDING)
 None yet.
 
 ## Last verified
-Dec 18 2026 — Phase 2 Step 14 complete. All 191 tests pass (4 ingestion tests need PostgreSQL via Docker).
-MITRE ATT&CK integration with MITREAttackDataset, MITREAttackMapper, 18 API routes under /api/v1/mitre,
-ATT&CK Navigator export, coverage matrix, and mapping validation implemented.
-Ready for Step 15 (risk scoring and event correlation).
+Dec 18 2026 — Phase 2 Step 15 complete. All 213 tests pass (4 ingestion tests need PostgreSQL via Docker).
+Risk scoring engine with explainable scoring, event correlation, alert grouping, and duplicate suppression implemented.
+Ready for Step 16 (behavioral analytics and vulnerability monitoring).
