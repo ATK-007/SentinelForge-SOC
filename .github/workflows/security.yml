@@ -1,0 +1,58 @@
+name: Security Scanning
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    - cron: '0 0 * * *'  # Daily at midnight UTC
+
+jobs:
+  secret-scanning:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      - name: Run Gitleaks secret scanning
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          config: .gitleaksrc
+          args: '--verbose --report-format json --report-path gitleaks-results.json'
+      - name: Upload results
+        uses: actions/upload-artifact@v3
+        with:
+          name: gitleaks-results
+          path: gitleaks-results.json
+
+  dependency-scanning:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run pip-audit
+        uses: py-action/pip-audit@v0.1.3
+        with:
+          target: backend/requirements.txt
+      - name: Run npm audit
+        working-directory: ./frontend
+        run: npm audit --audit-level=moderate || true
+
+  container-scanning:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Trivy container scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          image: 'sentinelforge/backend:latest'
+          scan-type: 'image'
+          severity: 'HIGH,CRITICAL'
+          format: 'table'
+          exit-code: '1'
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          severity: 'HIGH,CRITICAL'
+          format: 'table'
+          exit-code: '1'

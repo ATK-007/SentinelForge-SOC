@@ -1,0 +1,53 @@
+name: SBOM Generation
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 0 * * 0'  # Weekly on Sunday
+
+jobs:
+  sbom-backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate SBOM for backend
+        uses: anchore/sbom-action@v0
+        with:
+          image: sentinelforge/backend:latest
+          artifact-name: backend-sbom
+          format: spdx-json
+      - uses: actions/upload-artifact@v3
+        with:
+          name: backend-sbom
+          path: sbom-backend.sbom.json
+
+  sbom-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate SBOM for frontend
+        uses: anchore/sbom-action@v0
+        with:
+          image: sentinelforge/frontend:latest
+          artifact-name: frontend-sbom
+          format: spdx-json
+      - uses: actions/upload-artifact@v3
+        with:
+          name: frontend-sbom
+          path: sbom-frontend.sbom.json
+
+  sbom-filesystem:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate SBOM for repository
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          artifact-name: repository-sbom
+          format: spdx-json
+      - uses: actions/upload-artifact@v3
+        with:
+          name: repository-sbom
+          path: sbom-repository.sbom.json

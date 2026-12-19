@@ -52,6 +52,12 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 - [x] Step 25 — Create an authorized security validation lab
 - [x] Step 26 — Implement comprehensive automated testing
 - [x] Step 27 — Perform security and performance audits
+
+## Phase 9 — Deployment and DevSecOps (Steps 28–29)
+- [x] Step 28 — Create production-style deployment
+- [x] Step 29 — Implement GitHub Actions CI/CD
+- [x] Step 26 — Implement comprehensive automated testing
+- [x] Step 27 — Perform security and performance audits
 - [x] Step 28 — Create production-style deployment
 - [x] Step 26 — Implement comprehensive automated testing
 - [x] Step 27 — Perform security and performance audits

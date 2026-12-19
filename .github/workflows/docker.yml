@@ -1,0 +1,63 @@
+name: Docker Build CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  backend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          load: true
+          tags: sentinelforge-backend:test
+      - name: Run backend container test
+        run: |
+          docker run -d --name sentinelforge-test-backend sentinelforge-backend:test
+          sleep 10
+          docker exec sentinelforge-test-backend python -c "import app.main; print('Backend started successfully')"
+          docker stop sentinelforge-test-backend
+          docker rm sentinelforge-test-backend
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build frontend Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          load: true
+          tags: sentinelforge-frontend:test
+      - name: Run frontend container test
+        run: |
+          docker run -d --name sentinelforge-test-frontend sentinelforge-frontend:test
+          sleep 10
+          docker exec sentinelforge-test-frontend curl -f http://localhost:80 || exit 1
+          docker stop sentinelforge-test-frontend
+          docker rm sentinelforge-test-frontend
+
+  docker-compose-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build all Docker Compose images
+        run: docker compose build
+      - name: Start all services
+        run: docker compose up -d
+        timeout-minutes: 60
+      - name: Verify all services running
+        run: |
+          sleep 15
+          docker compose ps
+          docker compose ps | grep -q "healthy" || exit 1
+      - name: Stop services
+        run: docker compose down
