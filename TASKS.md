@@ -25,8 +25,7 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 - [x] Step 8 — Integrate Wazuh and Sysmon
 - [x] Step 9 — Integrate Microsoft Sentinel and Defender XDR
 - [x] Step 10 — Add network security monitoring
-- [ ] Step 11 — Build centralized log ingestion
-- [ ] Step 11 — Build centralized log ingestion
+- [x] Step 11 — Build centralized log ingestion
 
 ## Phase 4 — Threat detection and intelligence (Steps 12–16)
 - [ ] Step 12 — Build the detection engineering engine
@@ -78,4 +77,4 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 
 ---
 
-Progress: 10 / 43 steps complete (23.3%)
+Progress: 11 / 43 steps complete (25.6%)
