@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-9 / 43 steps complete (20.9%)
+10 / 43 steps complete (23.3%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -34,7 +34,8 @@ Step 6 — Implement enterprise authentication and security (COMPLETE)
 Step 7 — Build a realistic SOC simulation environment (COMPLETE)
 Step 8 — Integrate Wazuh and Sysmon (COMPLETE)
 Step 9 — Integrate Microsoft Sentinel and Defender XDR (COMPLETE)
-Step 10 — Add network security monitoring (PENDING)
+Step 10 — Add network security monitoring (COMPLETE)
+Step 11 — Build centralized log ingestion (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -148,11 +149,36 @@ Step 10 — Add network security monitoring (PENDING)
   - Backend tests: 36 passed (auth token/refresh, HTTP retry/rate-limit, Sentinel
     simulation, Defender simulation incl. incidents/hunting/endpoints, status
     labels, live-mode-not-live, mock connectors); ruff clean on new code
+- Step 10 — Network security monitoring:
+  - SuricataConnector: EVE JSON log parsing (alert events), signature/severity
+    mapping, src/dst IP and port tracking, proto/flow_id, malformed JSON line
+    skipping, duplicate prevention, simulation mode
+  - ZeekConnector: notice.log, conn.log, dns.log, http.log, ssl.log, files.log
+    TSV parsing, #fields header handling, comment-line skipping, malformed row
+    skipping, DNS query analysis, connection summaries, simulation mode
+  - FirewallConnector: iptables/nftables SRC/DST/SPT/DPT/PROTO parsing,
+    DROP/DENY/REJECT detection, ACCEPT line skipping, severity mapping by port
+    (445/3389/22/23 → high), malformed line skipping, simulation mode
+  - All three connectors: simulation mode default, live mode opt-in (log file
+    only, no packet capture), offline analysis of authorized lab traffic,
+    never claims live without a real log file, ConnectorHealth reporting
+  - Connector registry extended to 7 connectors (wazuh, sysmon, microsoft_sentinel,
+    microsoft_defender_xdr, suricata, zeek, firewall)
+  - Connector operations API: connect/disconnect/fetch/alerts for all 7
+  - Sample log data: sample-logs/network/suricata/eve.json,
+    sample-logs/network/zeek/{notice,conn,dns}.log,
+    sample-logs/network/firewall/iptables.log
+  - docs/guides/network-monitoring.md: architecture, configuration, API endpoints,
+    security boundaries, severity mapping, limitations
+  - docs/guides/sysmon-windows-lab.md: Sysmon Windows lab configuration reference
+  - Backend tests: 18 passed (Suricata parsing/malformed/duplicates/disabled/live,
+    Zeek parsing/lab mode/disabled/live, Firewall parsing/ACCEPT-skip/malformed/
+    disabled/live, status labels, all-connectors-simulated); ruff clean on new code
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 19 2026 — Steps 1–8 complete; Step 9 complete (Microsoft Sentinel and
-Defender XDR integration, 36 tests passing). Ready for Step 10 (network security
-monitoring: Suricata, Zeek, firewall logs).
+Dec 19 2026 — Steps 1–9 complete; Step 10 complete (network security monitoring:
+Suricata, Zeek, firewall logs, 18 tests passing). Ready for Step 11 (centralized
+log ingestion).

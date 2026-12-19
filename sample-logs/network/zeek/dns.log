@@ -1,0 +1,11 @@
+#separator	\x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	dns
+#open	2026-12-19-08-15-32
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	proto	query	qtype	rcode
+#types	time	string	addr	port	addr	port	enum	string	count	enum
+2026-12-19T08:15:32.123Z	D5k5t6	192.168.1.100	49153	10.0.0.1	53	udp	malware-c2.example	A	NOERROR
+2026-12-19T08:16:01.987Z	D5k5t7	10.0.0.10	51235	10.0.0.1	53	udp	suspicious-login.net	A	NOERROR
+#close	2026-12-19-08-17:30

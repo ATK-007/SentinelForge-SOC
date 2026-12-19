@@ -1,0 +1,12 @@
+#separator	\x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	conn
+#open	2026-12-19-08-15-32
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	proto
+#types	time	string	addr	port	addr	port	enum
+2026-12-19T08:15:32.123Z	C4j4s8	192.168.1.100	49152	10.0.0.5	445	tcp
+2026-12-19T08:16:01.987Z	C4j4s9	10.0.0.10	51234	10.0.0.20	3389	tcp
+2026-12-19T08:17:10.111Z	C4j4sa	192.168.1.101	44445	10.0.0.30	22	tcp
+#close	2026-12-19-08-17:30

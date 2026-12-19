@@ -1,31 +1,60 @@
 """Firewall log connector for SentinelForge.
 
-Parses firewall log entries into normalized security events. Supports
+Parses firewall log entries into normalized ConnectorAlert objects. Supports
 common formats:
-- iptables/nftables (Linux)
+- iptables/nftables (Linux) — DROP/DENY/REJECT lines
 - Windows Firewall
 - pfSense / OPNsense
 - Generic syslog firewall format
 
-In simulation mode, returns clearly labeled synthetic events.
-Live mode reads from firewall log files (offline analysis of authorized
-lab traffic only).
+Live packet capture is NOT supported — only offline analysis of authorized
+lab log files. Live mode reads from firewall log files.
 
+In simulation mode, returns clearly labeled synthetic events.
 Never captures traffic from networks without explicit authorization.
 """
-
-from __future__ import annotations
 
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
-from app.connectors.base import BaseConnector, ConnectorStatus, ConnectorAlert
-from app.core.config import get_settings, Settings
+from app.connectors.base import BaseConnector, ConnectorAlert, ConnectorStatus
 
-settings = get_settings()
+
+def _iso_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse_time(ts: Optional[str]) -> datetime:
+    if not ts:
+        return _iso_now()
+    try:
+        return datetime.fromisoformat(ts)
+    except (ValueError, AttributeError):
+        return _iso_now()
+
+
+# iptables/nftables kernel log lines contain key=value pairs in varying order.
+# Extract SRC, DST, SPT, DPT, PROTO independently (order-independent).
+_IPTABLES_RE = re.compile(
+    r"SRC=(?P<src_ip>\S+)",
+)
+_DST_RE = re.compile(r"DST=(?P<dst_ip>\S+)")
+_SPT_RE = re.compile(r"SPT=(?P<src_port>\d+)")
+_DPT_RE = re.compile(r"DPT=(?P<dst_port>\d+)")
+_PROTO_RE = re.compile(r"PROTO=(?P<proto>\S+)")
+
+
+def _firewall_severity(action: Optional[str], dst_port: Optional[int]) -> str:
+    """Map firewall action + port to SentinelForge severity."""
+    action = (action or "").upper()
+    if action in ("DROP", "DENY", "REJECT") and dst_port in (445, 3389, 22, 23):
+        return "high"
+    if action in ("DROP", "DENY", "REJECT"):
+        return "medium"
+    return "low"
 
 
 class FirewallConnector(BaseConnector):
@@ -39,226 +68,222 @@ class FirewallConnector(BaseConnector):
     Live packet capture is NOT supported — only offline log file analysis.
     """
 
-    # Regex for iptables-style log lines:
-    # Mar 18 10:15:30 host kernel: [  123.456] IN=eth0 OUT= MAC=...
-    # SRC=10.0.1.50 DST=10.0.1.10 LEN=60 TOS=0x00 PREC=0x00 TTL=64
-    # ID=42345 DF PROTO=TCP SPT=49152 DPT=445 WINDOW=65535 RES=0x00 SYN
-    # URGP=0
-    IPTABLES_PATTERN = re.compile(
-        r"SRC=(?P<src_ip>\S+)\s+DST=(?P<dst_ip>\S+)\s+"
-        r"(?:LEN=(?P<len>\d+)\s+)?"
-        r"(?:TOS=(?P<tos>\S+)\s+)?"
-        r"(?:PREC=(?P<prec>\S+)\s+)?"
-        r"(?:TTL=(?P<ttl>\d+)\s+)?"
-        r"(?:ID=(?P<id>\d+)\s+)?"
-        r"(?:PROTO=(?P<proto>\S+)\s+)?"
-        r"(?:SPT=(?P<src_port>\d+)\s+)?"
-        r"(?:DPT=(?P<dst_port>\d+)\s+)?"
-    )
-
     def __init__(
         self,
         name: str = "firewall",
-        enabled: bool = False,
         log_path: Optional[str] = None,
+        enabled: bool = True,
+        live_mode: bool = False,
     ):
-        super().__init__(name=name, enabled=enabled)
-        self.log_path = log_path or "sample-logs/firewall/firewall.log"
-        self._processed_lines: set[int] = set()
-        self._last_sync: Optional[datetime] = None
+        super().__init__(name=name, source="firewall", enabled=enabled, live_mode=live_mode)
+        self.log_path = log_path or "sample-logs/network/firewall/iptables.log"
+        self._seen_alert_ids: set = set()  # duplicate prevention
 
     async def connect(self) -> bool:
-        """Establish connection to firewall log file."""
         if not self.enabled:
-            self._connected = False
-            self._error = "Connector disabled"
+            self._status = ConnectorStatus.DISABLED
             return False
 
-        log_file = Path(self.log_path)
-        if log_file.exists():
-            self._connected = True
-            self._error = None
-            self._last_sync = datetime.now(timezone.utc)
-            return True
-        else:
-            # Simulation mode
-            self._connected = True
-            self._error = None
-            self._last_sync = datetime.now(timezone.utc)
-            return True
+        if self.live_mode:
+            log_file = Path(self.log_path)
+            if log_file.exists() and log_file.stat().st_size > 0:
+                self._mark_healthy()
+                return True
+            self._mark_disconnected("Firewall log file not found or empty")
+            return False
 
-    async def disconnect(self) -> bool:
-        """Close connection."""
-        self._connected = False
+        # Simulation mode
+        self._mark_simulated()
         return True
 
-    async def health(self) -> ConnectorStatus:
-        """Return current connector health status."""
-        if not self.enabled:
-            return ConnectorStatus(
-                name=self.name,
-                status="disabled",
-                last_sync_at=self._last_sync,
-                details={"mode": "disabled"},
-            )
-
-        log_file = Path(self.log_path)
-        if log_file.exists() and log_file.stat().st_size > 0:
-            return ConnectorStatus(
-                name=self.name,
-                status="live",
-                last_sync_at=self._last_sync,
-                details={"mode": "lab", "log_path": self.log_path},
-            )
-
-        return ConnectorStatus(
-            name=self.name,
-            status="simulated",
-            last_sync_at=self._last_sync,
-            details={"mode": "simulation", "log_path": self.log_path},
-        )
+    async def disconnect(self) -> bool:
+        self._status = ConnectorStatus.SIMULATED if not self.live_mode else ConnectorStatus.DISCONNECTED
+        self._checkpoint = None
+        return True
 
     async def fetch_alerts(
-        self, last_sync: Optional[datetime] = None, limit: int = 100
-    ) -> list[ConnectorAlert]:
-        """Fetch alerts from firewall logs.
-
-        Processes DENY/DROP/REJECT events as security alerts.
-        In simulation mode, returns clearly labeled synthetic events.
-        """
+        self,
+        limit: int = 100,
+        since: Optional[datetime] = None,
+    ) -> List[ConnectorAlert]:
         if not self.enabled:
             return []
 
-        log_file = Path(self.log_path)
-        if not log_file.exists():
-            return self._fetch_simulated_alerts(limit=limit)
+        if self.live_mode:
+            return self._fetch_from_file(limit=limit, since=since)
 
-        return self._fetch_from_file(limit=limit)
+        # Simulation mode
+        alerts = self._simulated_alerts(limit=limit, since=since)
+        self._mark_simulated()
+        self._last_sync = _iso_now()
+        return alerts
 
-    def _fetch_from_file(self, limit: int = 100) -> list[ConnectorAlert]:
-        """Read firewall events from log file."""
-        alerts: list[ConnectorAlert] = []
+    # ------------------------------------------------------------------
+    # File-based (lab) ingestion
+    # ------------------------------------------------------------------
+
+    def _fetch_from_file(
+        self,
+        limit: int = 100,
+        since: Optional[datetime] = None,
+    ) -> List[ConnectorAlert]:
+        """Read firewall log lines from a file (offline analysis)."""
+        alerts: List[ConnectorAlert] = []
         log_file = Path(self.log_path)
 
         try:
-            with open(log_file, "r") as f:
-                for line_num, line in enumerate(f, 1):
+            with open(log_file, "r", encoding="utf-8", errors="replace") as f:
+                for line in f:
                     if len(alerts) >= limit:
                         break
-                    if line_num in self._processed_lines:
-                        continue
-
                     line = line.strip()
                     if not line:
                         continue
+                    # Skip non-security-relevant lines (e.g., ACCEPT).
+                    if any(k in line.upper() for k in ("ACCEPT", "PERMIT", "ALLOW")):
+                        continue
+                    alert = self._parse_firewall_line(line)
+                    if alert is None:
+                        continue
+                    if since and alert.event_time < since:
+                        continue
+                    if alert.alert_id in self._seen_alert_ids:
+                        continue  # duplicate prevention
+                    self._seen_alert_ids.add(alert.alert_id)
+                    alerts.append(alert)
 
-                    event = self._parse_firewall_line(line)
-                    if event:
-                        alerts.append(event)
-
-                    self._processed_lines.add(line_num)
-
-        except Exception:
+        except (OSError, UnicodeDecodeError):
+            # File read error: return what we have.
             pass
 
-        self._last_sync = datetime.now(timezone.utc)
+        self._last_sync = _iso_now()
         return alerts
 
     def _parse_firewall_line(self, line: str) -> Optional[ConnectorAlert]:
         """Parse a single firewall log line into a ConnectorAlert."""
-        # Check for action keywords
-        action_keywords = ["DROP", "DENY", "REJECT", "ACCEPT", "LOG"]
-        action = None
-        for kw in action_keywords:
-            if kw in line.upper():
-                action = kw
-                break
+        try:
+            src_match = _IPTABLES_RE.search(line)
+            dst_match = _DST_RE.search(line)
+            spt_match = _SPT_RE.search(line)
+            dpt_match = _DPT_RE.search(line)
+            proto_match = _PROTO_RE.search(line)
 
-        if not action:
-            return None
+            if not src_match or not dst_match:
+                # Generic syslog firewall line: best-effort extraction.
+                return self._parse_generic_firewall_line(line)
 
-        # Only treat DROP/DENY/REJECT as security-relevant
-        if action in ("ACCEPT", "LOG"):
-            return None
+            src_ip = src_match.group("src_ip")
+            dst_ip = dst_match.group("dst_ip")
+            src_port = int(spt_match.group("src_port")) if spt_match else 0
+            dst_port = int(dpt_match.group("dst_port")) if dpt_match else 0
+            proto = proto_match.group("proto").upper() if proto_match else "TCP"
 
-        # Try to extract iptables-style fields
-        match = self.IPTABLES_PATTERN.search(line)
-        if not match:
-            return None
+            # Determine action from line text.
+            action = "DENY"
+            for kw in ("DROP", "DENY", "REJECT"):
+                if kw in line.upper():
+                    action = kw
+                    break
 
-        src_ip = match.group("src_ip") or ""
-        dst_ip = match.group("dst_ip") or ""
-        proto = match.group("proto") or ""
-        src_port = match.group("src_port") or ""
-        dst_port = match.group("dst_port") or ""
+            severity = _firewall_severity(action, dst_port)
 
-        return ConnectorAlert(
-            source_event_id=f"firewall-{uuid.uuid4().hex[:12]}",
-            source="firewall",
-            event_time=datetime.now(timezone.utc),
-            severity="medium",
-            title=f"Firewall {action}: {proto} {src_ip}:{src_port} → {dst_ip}:{dst_port}",
-            description=f"Firewall {action}ed {proto} connection from {src_ip}:{src_port} to {dst_ip}:{dst_port}",
-            raw_payload={
+            raw_payload: Dict[str, Any] = {
                 "action": action,
                 "src_ip": src_ip,
                 "dst_ip": dst_ip,
-                "proto": proto,
                 "src_port": src_port,
                 "dst_port": dst_port,
-                "raw_line": line[:500],
-            },
-            is_simulated=True,
+                "proto": proto,
+                "line": line,
+            }
+
+            return ConnectorAlert(
+                alert_id=f"firewall-{uuid.uuid4()}",
+                source="firewall",
+                connector=self.name,
+                event_time=_iso_now(),
+                severity=severity,
+                title=f"Firewall {action}: {src_ip} -> {dst_ip}:{dst_port}",
+                description=f"{proto} {src_ip}:{src_port} -> {dst_ip}:{dst_port} {action}",
+                raw=raw_payload,
+                agent_id=None,
+                agent_name=None,
+                rule_id=None,
+                simulated=True,
+            )
+        except (ValueError, AttributeError):
+            return None
+
+    def _parse_generic_firewall_line(self, line: str) -> Optional[ConnectorAlert]:
+        """Best-effort parse of a generic syslog firewall line."""
+        # Extract any IP addresses present.
+        ips = re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", line)
+        if not ips:
+            return None
+        action = "DENY"
+        severity = "low"
+        raw_payload: Dict[str, Any] = {"action": action, "line": line}
+        return ConnectorAlert(
+            alert_id=f"firewall-{uuid.uuid4()}",
+            source="firewall",
+            connector=self.name,
+            event_time=_iso_now(),
+            severity=severity,
+            title="Firewall event",
+            description=line[:200],
+            raw=raw_payload,
+            agent_id=None,
+            agent_name=None,
+            rule_id=None,
+            simulated=True,
         )
 
-    def _fetch_simulated_alerts(self, limit: int = 100) -> list[ConnectorAlert]:
-        """Generate synthetic firewall events (clearly labeled simulated)."""
-        import random
+    # ------------------------------------------------------------------
+    # Simulation
+    # ------------------------------------------------------------------
 
-        rng = random.Random(42)
-        alerts: list[ConnectorAlert] = []
-        count = min(limit, rng.randint(1, 8))
-
-        actions = ["DROP", "DENY", "REJECT"]
-        protocols = ["TCP", "UDP", "ICMP"]
-        suspicious_ports = [445, 3389, 22, 23, 4444, 3306, 5432, 6379]
-
-        for _ in range(count):
-            action = rng.choice(actions)
-            proto = rng.choice(protocols)
-            src_ip = f"192.168.{rng.randint(1,254)}.{rng.randint(1,254)}"
-            dst_ip = f"10.0.{rng.randint(1,254)}.{rng.randint(1,254)}"
-            src_port = rng.randint(49152, 65535)
-            dst_port = rng.choice(suspicious_ports)
-            event_time = datetime.now(timezone.utc) - timedelta(
-                minutes=rng.randint(0, 240)
+    def _simulated_alerts(
+        self, limit: int = 100, since: Optional[datetime] = None
+    ) -> List[ConnectorAlert]:
+        """Generate clearly labeled synthetic firewall alerts (no network calls)."""
+        now = _iso_now()
+        scenarios = [
+            ("DROP", "198.51.100.23", "10.0.0.5", 445, "SMB access blocked from external IP"),
+            ("DROP", "203.0.113.47", "10.0.0.10", 3389, "RDP access blocked from external IP"),
+            ("REJECT", "192.0.2.88", "10.0.0.20", 22, "SSH access blocked from external IP"),
+            ("DROP", "45.142.121.9", "10.0.0.30", 23, "Telnet access blocked from external IP"),
+            ("DENY", "91.218.234.11", "10.0.0.40", 445, "SMB access blocked from external IP"),
+        ]
+        alerts: List[ConnectorAlert] = []
+        count = min(limit, len(scenarios))
+        for i, (action, src_ip, dst_ip, dst_port, description) in enumerate(scenarios[:count]):
+            evt_time = now - timedelta(minutes=(count - i) * 3)
+            if since and evt_time < since:
+                continue
+            alert_id = f"sim-firewall-{i:04d}"
+            alerts.append(
+                ConnectorAlert(
+                    alert_id=alert_id,
+                    source="firewall",
+                    connector=self.name,
+                    event_time=evt_time,
+                    severity=_firewall_severity(action, dst_port),
+                    title=f"Firewall {action}: {src_ip} -> {dst_ip}:{dst_port}",
+                    description=description,
+                    raw={
+                        "action": action,
+                        "src_ip": src_ip,
+                        "dst_ip": dst_ip,
+                        "src_port": 49152 + i,
+                        "dst_port": dst_port,
+                        "proto": "tcp",
+                        "line": f"kernel: IN=eth0 OUT= MAC= SRC={src_ip} DST={dst_ip} "
+                                f"SPT={49152+i} DPT={dst_port} PROTO=tcp",
+                    },
+                    agent_id=None,
+                    agent_name=None,
+                    rule_id=None,
+                    simulated=True,
+                )
             )
-
-            alert = ConnectorAlert(
-                source_event_id=f"firewall-{uuid.uuid4().hex[:12]}",
-                source="firewall",
-                event_time=event_time,
-                severity="high" if dst_port in [445, 3389, 22] else "low",
-                title=f"Firewall {action}: {proto} {src_ip}:{src_port} → {dst_ip}:{dst_port}",
-                description=f"Firewall {action}ed {proto} connection from {src_ip}:{src_port} to {dst_ip}:{dst_port}",
-                raw_payload={
-                    "action": action,
-                    "src_ip": src_ip,
-                    "dst_ip": dst_ip,
-                    "proto": proto,
-                    "src_port": src_port,
-                    "dst_port": dst_port,
-                },
-                is_simulated=True,
-            )
-            alerts.append(alert)
-
-        self._last_sync = datetime.now(timezone.utc)
         return alerts
-
-
-# Global connector instance (simulation mode by default)
-firewall_connector = FirewallConnector(
-    name="firewall",
-    enabled=settings.ENABLE_FIREWALL,
-)

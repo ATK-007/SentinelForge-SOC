@@ -1,0 +1,12 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	notice
+#open	2026-12-19-08-15-32
+#fields	ts	note	msg	src	dst
+#types	time	string	string	addr	addr
+2026-12-19T08:15:32.123Z	Scan::Port_Scan	Multiple connection attempts from a single source	198.51.100.23	10.0.0.5
+2026-12-19T08:16:01.987Z	Notice::DNS_Suspicious_Query	DNS query to uncommon TLD	203.0.113.47	10.0.0.10
+2026-12-19T08:17:10.111Z	Notice::Brute_Force	Repeated authentication failures	192.0.2.88	10.0.0.20
+#close	2026-12-19-08-17:30

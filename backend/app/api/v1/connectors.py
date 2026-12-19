@@ -19,9 +19,12 @@ from app.api.router_factory import create_crud_router
 from app.crud.base import CRUDBase
 from app.connectors.base import BaseConnector
 from app.connectors.defender import MicrosoftDefenderXDRConnector
+from app.connectors.firewall import FirewallConnector
 from app.connectors.sentinel import MicrosoftSentinelConnector
+from app.connectors.suricata import SuricataConnector
 from app.connectors.sysmon import SysmonConnector
 from app.connectors.wazuh import WazuhConnector
+from app.connectors.zeek import ZeekConnector
 from app.models.connector import ConnectorHealth as ConnectorHealthModel
 from app.schemas.connector import (
     ConnectorHealthCreate,
@@ -53,6 +56,15 @@ def _get_registry() -> Dict[str, BaseConnector]:
         )
         _connector_registry["microsoft_defender_xdr"] = MicrosoftDefenderXDRConnector(
             name="microsoft-defender-xdr", live_mode=False, enabled=True
+        )
+        _connector_registry["suricata"] = SuricataConnector(
+            name="suricata", live_mode=False, enabled=True
+        )
+        _connector_registry["zeek"] = ZeekConnector(
+            name="zeek", live_mode=False, enabled=True
+        )
+        _connector_registry["firewall"] = FirewallConnector(
+            name="firewall", live_mode=False, enabled=True
         )
     return _connector_registry
 

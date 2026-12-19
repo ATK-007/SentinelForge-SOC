@@ -1,34 +1,50 @@
 """Suricata EVE JSON log connector for SentinelForge.
 
 Parses Suricata EVE (Extensible Event Format) JSON logs into normalized
-security events. Supports:
-- Alert events (alert keyword)
-- Flow events (network connections)
-- HTTP events
-- DNS events
-- TLS/SSL events
-- File events
-- Anomaly events
+ConnectorAlert objects. Supports alert, flow, http, dns, tls, file, and
+anomaly event types.
+
+Live packet capture is NOT supported — only offline analysis of authorized
+lab log files. Live mode reads from Suricata EVE JSON log files.
 
 In simulation mode, returns clearly labeled synthetic events.
-Live mode reads from Suricata EVE JSON log files (offline analysis of
-authorized lab traffic only).
-
 Never captures traffic from networks without explicit authorization.
 """
-
-from __future__ import annotations
 
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
-from app.connectors.base import BaseConnector, ConnectorStatus, ConnectorAlert
-from app.core.config import get_settings, Settings
+from app.connectors.base import BaseConnector, ConnectorAlert, ConnectorStatus
 
-settings = get_settings()
+
+def _iso_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse_time(ts: Optional[str]) -> datetime:
+    if not ts:
+        return _iso_now()
+    try:
+        if ts.endswith("Z"):
+            ts = ts[:-1] + "+00:00"
+        return datetime.fromisoformat(ts)
+    except (ValueError, AttributeError):
+        return _iso_now()
+
+
+def _suricata_severity(alert_severity: Any) -> str:
+    """Map Suricata alert severity (1-3 high/medium/low or string) to SentinelForge."""
+    mapping: Dict[int, str] = {1: "high", 2: "medium", 3: "low"}
+    if isinstance(alert_severity, int):
+        return mapping.get(alert_severity, "medium")
+    if isinstance(alert_severity, str):
+        return {"high": "high", "medium": "medium", "low": "low", "informational": "informational"}.get(
+            alert_severity.lower(), "medium"
+        )
+    return "medium"
 
 
 class SuricataConnector(BaseConnector):
@@ -45,218 +61,193 @@ class SuricataConnector(BaseConnector):
     def __init__(
         self,
         name: str = "suricata",
-        enabled: bool = False,
         log_path: Optional[str] = None,
+        enabled: bool = True,
+        live_mode: bool = False,
     ):
-        super().__init__(name=name, enabled=enabled)
-        self.log_path = log_path or "sample-logs/suricata/eve.json"
-        self._processed_lines: set[int] = set()
-        self._last_poll: Optional[datetime] = None
+        super().__init__(name=name, source="suricata", enabled=enabled, live_mode=live_mode)
+        self.log_path = log_path or "sample-logs/network/suricata/eve.json"
+        self._seen_alert_ids: set = set()  # duplicate prevention
 
     async def connect(self) -> bool:
-        """Establish connection to Suricata log file."""
         if not self.enabled:
-            self._connected = False
-            self._error = "Connector disabled"
+            self._status = ConnectorStatus.DISABLED
             return False
 
-        log_file = Path(self.log_path)
-        if log_file.exists():
-            self._connected = True
-            self._error = None
-            self._last_sync = datetime.now(timezone.utc)
-            return True
-        else:
-            # Simulation mode — log file doesn't exist yet
-            self._connected = True
-            self._error = None
-            self._last_sync = datetime.now(timezone.utc)
-            return True
+        if self.live_mode:
+            # Live Suricata integration: only offline log-file analysis, no packet capture.
+            log_file = Path(self.log_path)
+            if log_file.exists() and log_file.stat().st_size > 0:
+                self._mark_healthy()
+                return True
+            self._mark_disconnected("Suricata log file not found or empty")
+            return False
 
-    async def disconnect(self) -> bool:
-        """Close connection."""
-        self._connected = False
+        # Simulation mode
+        self._mark_simulated()
         return True
 
-    async def health(self) -> ConnectorStatus:
-        """Return current connector health status."""
-        if not self.enabled:
-            return ConnectorStatus(
-                name=self.name,
-                status="disabled",
-                last_sync_at=self._last_sync,
-                details={"mode": "disabled"},
-            )
-
-        log_file = Path(self.log_path)
-        if log_file.exists() and log_file.stat().st_size > 0:
-            return ConnectorStatus(
-                name=self.name,
-                status="live",
-                last_sync_at=self._last_sync,
-                details={"mode": "lab", "log_path": self.log_path},
-            )
-
-        return ConnectorStatus(
-            name=self.name,
-            status="simulated",
-            last_sync_at=self._last_sync,
-            details={"mode": "simulation", "log_path": self.log_path},
-        )
+    async def disconnect(self) -> bool:
+        self._status = ConnectorStatus.SIMULATED if not self.live_mode else ConnectorStatus.DISCONNECTED
+        self._checkpoint = None
+        return True
 
     async def fetch_alerts(
-        self, last_sync: Optional[datetime] = None, limit: int = 100
-    ) -> list[ConnectorAlert]:
-        """Fetch alerts from Suricata EVE JSON logs.
-
-        Only processes alert-type events. In simulation mode, returns
-        clearly labeled synthetic alerts.
-        """
+        self,
+        limit: int = 100,
+        since: Optional[datetime] = None,
+    ) -> List[ConnectorAlert]:
         if not self.enabled:
             return []
 
-        log_file = Path(self.log_path)
-        if not log_file.exists():
-            return self._fetch_simulated_alerts(limit=limit)
+        if self.live_mode:
+            return self._fetch_from_file(limit=limit, since=since)
 
-        return self._fetch_from_file(limit=limit)
+        # Simulation mode
+        alerts = self._simulated_alerts(limit=limit, since=since)
+        self._mark_simulated()
+        self._last_sync = _iso_now()
+        return alerts
 
-    def _fetch_from_file(self, limit: int = 100) -> list[ConnectorAlert]:
-        """Read Suricata EVE JSON alerts from log file."""
-        alerts: list[ConnectorAlert] = []
+    # ------------------------------------------------------------------
+    # File-based (lab) ingestion
+    # ------------------------------------------------------------------
+
+    def _fetch_from_file(
+        self,
+        limit: int = 100,
+        since: Optional[datetime] = None,
+    ) -> List[ConnectorAlert]:
+        """Read Suricata EVE JSON alerts from a log file (offline analysis)."""
+        alerts: List[ConnectorAlert] = []
         log_file = Path(self.log_path)
 
         try:
-            with open(log_file, "r") as f:
-                for line_num, line in enumerate(f, 1):
+            with open(log_file, "r", encoding="utf-8") as f:
+                for line in f:
                     if len(alerts) >= limit:
                         break
-                    if line_num in self._processed_lines:
-                        continue
-
                     line = line.strip()
                     if not line:
                         continue
-
                     try:
                         event = json.loads(line)
                     except json.JSONDecodeError:
-                        # Malformed log — skip, don't crash
+                        # Malformed log: skip line, do not crash.
                         continue
 
-                    # Only process alert events
+                    # Only process alert events.
                     if event.get("event_type") != "alert":
                         continue
 
                     alert = self._parse_eve_alert(event)
-                    if alert:
-                        alerts.append(alert)
+                    if alert is None:
+                        continue
+                    if since and alert.event_time < since:
+                        continue
+                    if alert.alert_id in self._seen_alert_ids:
+                        continue  # duplicate prevention
+                    self._seen_alert_ids.add(alert.alert_id)
+                    alerts.append(alert)
 
-                    self._processed_lines.add(line_num)
-
-        except Exception:
-            # File read error — return what we have
+        except (OSError, UnicodeDecodeError):
+            # File read error: return what we have.
             pass
 
-        self._last_sync = datetime.now(timezone.utc)
+        self._last_sync = _iso_now()
         return alerts
 
-    def _parse_eve_alert(self, event: dict) -> Optional[ConnectorAlert]:
+    def _parse_eve_alert(self, event: Dict[str, Any]) -> Optional[ConnectorAlert]:
         """Parse a Suricata EVE alert event into a ConnectorAlert."""
         try:
-            alert_info = event.get("alert", {})
-            src_ip = event.get("src_ip", "")
-            dst_ip = event.get("dest_ip", "")
-            src_port = event.get("src_port", 0)
-            dst_port = event.get("dest_port", 0)
-            proto = event.get("proto", "")
+            alert_info = event.get("alert", {}) or {}
+            signature = alert_info.get("signature", "Suricata alert")
+            severity = _suricata_severity(alert_info.get("severity", 2))
+            event_time = _parse_time(event.get("timestamp"))
+
+            raw_payload: Dict[str, Any] = {
+                "alert": alert_info,
+                "src_ip": event.get("src_ip"),
+                "src_port": event.get("src_port"),
+                "dst_ip": event.get("dest_ip"),
+                "dst_port": event.get("dest_port"),
+                "proto": event.get("proto"),
+                "flow_id": event.get("flow_id"),
+                "event_type": event.get("event_type"),
+            }
 
             return ConnectorAlert(
-                source_event_id=f"suricata-{uuid.uuid4().hex[:12]}",
+                alert_id=f"suricata-{event.get('flow_id', uuid.uuid4())}",
                 source="suricata",
-                event_time=self._parse_time(event.get("timestamp")),
-                severity=self._suricata_severity(alert_info.get("severity", 3)),
-                title=f"Suricata: {alert_info.get('signature', 'Alert')}",
-                description=alert_info.get("signature", ""),
-                raw_payload={
-                    "alert": alert_info,
-                    "src_ip": src_ip,
-                    "dst_ip": dst_ip,
-                    "src_port": src_port,
-                    "dst_port": dst_port,
-                    "proto": proto,
-                    "flow_id": event.get("flow_id"),
-                },
-                is_simulated=True,
+                connector=self.name,
+                event_time=event_time,
+                severity=severity,
+                title=f"Suricata: {signature}",
+                description=signature,
+                raw=raw_payload,
+                agent_id=None,
+                agent_name=None,
+                rule_id=str(alert_info.get("signature_id")) if alert_info.get("signature_id") else None,
+                simulated=True,
             )
         except Exception:
             return None
 
-    def _fetch_simulated_alerts(self, limit: int = 100) -> list[ConnectorAlert]:
-        """Generate synthetic Suricata alerts (clearly labeled simulated)."""
-        import random
+    # ------------------------------------------------------------------
+    # Simulation
+    # ------------------------------------------------------------------
 
-        rng = random.Random(42)
-        alerts: list[ConnectorAlert] = []
-        count = min(limit, rng.randint(1, 6))
-
+    def _simulated_alerts(
+        self, limit: int = 100, since: Optional[datetime] = None
+    ) -> List[ConnectorAlert]:
+        """Generate clearly labeled synthetic Suricata alerts (no network calls)."""
+        now = _iso_now()
         signatures = [
-            ("ET TROJAN Win32/Cridev.B!ml", 2),
-            ("ET POLICY PE EXE or DLL Windows file download", 1),
-            ("ET SCAN Suspicious inbound to port 4444", 2),
-            ("ET TROJAN Suspicious beaconing activity", 2),
-            ("ET POLICY SMB Version 1 request", 1),
+            ("ET TROJAN Win32/Cridev.B!ml", 1, "high"),
+            ("ET POLICY PE EXE or DLL Windows file download", 2, "medium"),
+            ("ET SCAN Suspicious inbound to port 4444", 2, "medium"),
+            ("ET TROJAN Suspicious beaconing activity", 2, "medium"),
+            ("ET POLICY SMB Version 1 request", 3, "low"),
+            ("ET SCAN Potential SSH Scan", 3, "low"),
         ]
-
-        for _ in range(count):
-            sig, sev = rng.choice(signatures)
-            event_time = datetime.now(timezone.utc) - timedelta(
-                minutes=rng.randint(0, 180)
+        alerts: List[ConnectorAlert] = []
+        count = min(limit, len(signatures))
+        for i, (signature, sev_level, severity) in enumerate(signatures[:count]):
+            evt_time = now - timedelta(minutes=(count - i) * 5)
+            if since and evt_time < since:
+                continue
+            alert_id = f"sim-suricata-{i:04d}"
+            alerts.append(
+                ConnectorAlert(
+                    alert_id=alert_id,
+                    source="suricata",
+                    connector=self.name,
+                    event_time=evt_time,
+                    severity=severity,
+                    title=f"Suricata: {signature}",
+                    description=signature,
+                    raw={
+                        "alert": {
+                            "signature": signature,
+                            "severity": sev_level,
+                            "category": "Network",
+                            "signature_id": i + 1000000,
+                        },
+                        "src_ip": f"192.168.1.{i + 10}",
+                        "dst_ip": f"10.0.0.{i + 20}",
+                        "src_port": 49152 + i,
+                        "dst_port": rng_port(i),
+                        "proto": "TCP",
+                        "event_type": "alert",
+                    },
+                    agent_id=None,
+                    agent_name=None,
+                    rule_id=str(i + 1000000),
+                    simulated=True,
+                )
             )
-
-            alert = ConnectorAlert(
-                source_event_id=f"suricata-{uuid.uuid4().hex[:12]}",
-                source="suricata",
-                event_time=event_time,
-                severity=["low", "medium", "high"][min(sev, 2)],
-                title=f"Suricata: {sig}",
-                description=sig,
-                raw_payload={
-                    "alert": {"signature": sig, "severity": sev, "category": "Network"},
-                    "src_ip": f"192.168.{rng.randint(1,254)}.{rng.randint(1,254)}",
-                    "dst_ip": f"10.0.{rng.randint(1,254)}.{rng.randint(1,254)}",
-                    "src_port": rng.randint(49152, 65535),
-                    "dst_port": rng.choice([80, 443, 445, 4444, 3389]),
-                    "proto": "TCP",
-                },
-                is_simulated=True,
-            )
-            alerts.append(alert)
-
-        self._last_sync = datetime.now(timezone.utc)
         return alerts
 
-    @staticmethod
-    def _suricata_severity(level: int) -> str:
-        """Map Suricata severity (1-3) to SentinelForge severity."""
-        mapping = {1: "low", 2: "medium", 3: "high"}
-        return mapping.get(level, "medium")
 
-    @staticmethod
-    def _parse_time(ts: Optional[str]) -> datetime:
-        """Parse Suricata timestamp."""
-        if not ts:
-            return datetime.now(timezone.utc)
-        try:
-            if ts.endswith("Z"):
-                ts = ts[:-1] + "+00:00"
-            return datetime.fromisoformat(ts)
-        except (ValueError, AttributeError):
-            return datetime.now(timezone.utc)
-
-
-# Global connector instance (simulation mode by default)
-suricata_connector = SuricataConnector(
-    name="suricata",
-    enabled=settings.ENABLE_SURICATA,
-)
+def rng_port(i: int) -> int:
+    return [80, 443, 445, 4444, 3389, 22][i % 6]

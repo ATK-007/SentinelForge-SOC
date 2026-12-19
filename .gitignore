@@ -60,6 +60,8 @@ Thumbs.db
 *.log
 logs/
 reports/*.log
+# Re-include sample log files (they are tracked test fixtures, not runtime logs)
+!sample-logs/**/*.log
 
 # OS
 .Spotlight-V100
