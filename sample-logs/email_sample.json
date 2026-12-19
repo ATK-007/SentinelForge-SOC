@@ -1,0 +1,26 @@
+[
+  {
+    "event_time": "2026-12-19T10:00:00Z",
+    "sender": "user123@suspicious-login.net",
+    "recipient": "jdoe@company.local",
+    "subject": "Urgent: Verify your account now",
+    "message_id": "<abc123@suspicious-login.net>",
+    "has_attachment": true,
+    "attachment_name": "Invoice_2026.pdf.exe",
+    "urls": ["http://secure-bank-verify.com/verify"],
+    "source": "email",
+    "simulated": true
+  },
+  {
+    "event_time": "2026-12-19T10:05:00Z",
+    "sender": "mlee@company.local",
+    "recipient": "jdoe@company.local",
+    "subject": "Weekly team sync notes",
+    "message_id": "<def456@company.local>",
+    "has_attachment": false,
+    "attachment_name": "agenda.pdf",
+    "urls": [],
+    "source": "email",
+    "simulated": true
+  }
+]

@@ -1,0 +1,58 @@
+{
+  "scenarios": [
+    {
+      "id": "mixed",
+      "label": "Mixed Activity",
+      "description": "Blend of normal business activity with a small percentage (15%) of labeled suspicious events. Best for general dashboard demonstration.",
+      "use_case": "Demo / dashboard seed data",
+      "suspicious_ratio": 0.15
+    },
+    {
+      "id": "normal",
+      "label": "Normal Business Activity",
+      "description": "Purely benign telemetry: successful logins, routine processes, allowed network traffic. No suspicious events.",
+      "use_case": "Baseline / negative test",
+      "suspicious_ratio": 0.0
+    },
+    {
+      "id": "malware",
+      "label": "Malware Activity",
+      "description": "Suspicious Sysmon process events including encoded PowerShell, rundll32 DLL loading, certutil downloads, and mshta execution. Mapped to MITRE ATT&CK T1059.001, T1218.011, T1105, T1218.001.",
+      "use_case": "Malware investigation walkthrough",
+      "suspicious_ratio": 0.30
+    },
+    {
+      "id": "bruteforce",
+      "label": "Authentication Brute-Force",
+      "description": "Repeated Windows 4625 failed logons and SSH failures from external IPs, followed by a single success. Mapped to MITRE ATT&CK T1110.001.",
+      "use_case": "Brute-force detection and response drill",
+      "suspicious_ratio": 0.40
+    },
+    {
+      "id": "phishing",
+      "label": "Phishing Campaign",
+      "description": "Suspicious email events with malicious attachments (.exe) and credential-harvesting URLs, plus related DNS lookups. Mapped to MITRE ATT&CK T1566.001.",
+      "use_case": "Phishing incident response walkthrough",
+      "suspicious_ratio": 0.45
+    },
+    {
+      "id": "privilege_change",
+      "label": "Privilege Change",
+      "description": "Azure AD directory role membership changes and sensitive account modifications. Mapped to MITRE ATT&CK T1134.001, T1548.001.",
+      "use_case": "Privilege escalation investigation",
+      "suspicious_ratio": 0.35
+    },
+    {
+      "id": "network_anomaly",
+      "label": "Network Anomaly",
+      "description": "Outbound connections to sensitive ports (SMB 445, RDP 3389) and suspicious DNS queries to uncommon TLDs. Mapped to MITRE ATT&CK T1047, T1105.",
+      "use_case": "Network threat hunting drill",
+      "suspicious_ratio": 0.40
+    }
+  ],
+  "telemetry_sources": [
+    "windows_security", "sysmon", "linux_auth", "firewall", "dns",
+    "network", "email", "cloud_audit"
+  ],
+  "note": "All events are synthetic and carry simulated=true. Never mistake for real telemetry."
+}

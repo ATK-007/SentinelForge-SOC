@@ -31,6 +31,7 @@ from app.api.v1 import (
     mitre,
     reports as reports_router,
     roles,
+    simulation as simulation_router,
     sla,
     soar,
     users,
@@ -195,6 +196,7 @@ def create_app() -> FastAPI:
     app.include_router(audit.router, prefix="/api/v1")
     app.include_router(reports_router.router, prefix="/api/v1")
     app.include_router(connectors.router, prefix="/api/v1")
+    app.include_router(simulation_router.router, prefix="/api/v1")
 
     @app.get("/", tags=["root"])
     async def root():

@@ -1,0 +1,23 @@
+[
+  {
+    "event_id": 4624,
+    "event_time": "2026-12-19T08:15:32Z",
+    "account_name": "jdoe",
+    "source_address": "10.0.1.10",
+    "logon_type": 2,
+    "workstation": "WS-DEV-001",
+    "source": "windows_security",
+    "simulated": true
+  },
+  {
+    "event_id": 4625,
+    "event_time": "2026-12-19T08:16:01Z",
+    "account_name": "admin",
+    "source_address": "198.51.100.23",
+    "logon_type": 3,
+    "failure_reason": "Password did not match",
+    "workstation": "SRV-WEB-01",
+    "source": "windows_security",
+    "simulated": true
+  }
+]

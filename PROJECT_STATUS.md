@@ -7,14 +7,14 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-6 / 43 steps complete (14.0%)
+7 / 43 steps complete (16.3%)
 
 ## Phase tracker
 | Phase | Steps | Status |
 |-------|-------|--------|
 | Phase 1 — Initialization and architecture | Steps 1–3 | Complete |
 | Phase 2 — Core application development | Steps 4–6 | Complete |
-| Phase 3 — Security monitoring and ingestion | Steps 7–11 | Pending |
+| Phase 3 — Security monitoring and ingestion | Steps 7–11 | In Progress |
 | Phase 4 — Threat detection and intelligence | Steps 12–16 | Pending |
 | Phase 5 — Enterprise SOC operations | Steps 17–19 | Pending |
 | Phase 6 — SOAR and artificial intelligence | Steps 20–21 | Pending |
@@ -31,7 +31,8 @@ Step 3 — Design the complete architecture (COMPLETE)
 Step 4 — Configure the development environment (COMPLETE)
 Step 5 — Build the backend and database (COMPLETE)
 Step 6 — Implement enterprise authentication and security (COMPLETE)
-Step 7 — Build a realistic SOC simulation environment (PENDING)
+Step 7 — Build a realistic SOC simulation environment (COMPLETE)
+Step 8 — Integrate Wazuh and Sysmon (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -92,10 +93,25 @@ Step 7 — Build a realistic SOC simulation environment (PENDING)
     ruff clean on new code
   - One environment-related failure: test_me_endpoint hits asyncpg
     MissingGreenlet under pytest-asyncio (login and all other auth flows verified)
+- Step 7 — Simulation environment:
+  - EventGenerator with 7 scenarios: mixed, normal, malware, bruteforce,
+    phishing, privilege_change, network_anomaly
+  - Synthetic telemetry: Windows security events, Sysmon process events,
+    Linux auth logs, firewall events, DNS activity, network connections,
+    email phishing, cloud audit events
+  - Deterministic random seeds (same seed = byte-identical batch)
+  - Adjustable event volumes and duration; configurable scenario selection
+  - All events carry simulated=true and source_connector=simulation
+  - SimulationConfig (seed, events_per_minute, duration_minutes, scenario,
+    start_time) + SimulationService (create/get config, generate, replay)
+  - 6 API routes under /api/v1/simulation: config (GET/POST), generate,
+    replay, scenarios, health
+  - Sample datasets in simulations/ and sample-logs/ (8 source types)
+  - Backend tests: 10 passed, ~86% coverage; ruff clean on new code
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 19 2026 — Steps 1–5 complete; Step 6 complete (authentication and security,
-17 tests passing). Ready for Step 7 (SOC simulation environment).
+Dec 19 2026 — Steps 1–6 complete; Step 7 complete (simulation environment,
+10 tests passing). Ready for Step 8 (Wazuh and Sysmon integration).

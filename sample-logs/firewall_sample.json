@@ -1,0 +1,26 @@
+[
+  {
+    "event_time": "2026-12-19T08:30:00Z",
+    "action": "DENY",
+    "src_ip": "198.51.100.23",
+    "dst_ip": "10.0.1.20",
+    "src_port": 44192,
+    "dst_port": 3389,
+    "protocol": "tcp",
+    "interface": "eth0",
+    "source": "firewall",
+    "simulated": true
+  },
+  {
+    "event_time": "2026-12-19T08:31:00Z",
+    "action": "ACCEPT",
+    "src_ip": "10.0.1.10",
+    "dst_ip": "10.0.1.20",
+    "src_port": 51234,
+    "dst_port": 443,
+    "protocol": "tcp",
+    "interface": "eth0",
+    "source": "firewall",
+    "simulated": true
+  }
+]

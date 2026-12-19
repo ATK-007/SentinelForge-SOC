@@ -1,0 +1,24 @@
+[
+  {
+    "event_time": "2026-12-19T11:00:00Z",
+    "tenant": "contoso.onmicrosoft.com",
+    "operation": "Update-UserProfile",
+    "actor": "jdoe",
+    "target": "jdoe",
+    "source_address": "10.0.1.10",
+    "result": "success",
+    "source": "cloud_audit",
+    "simulated": true
+  },
+  {
+    "event_time": "2026-12-19T11:05:00Z",
+    "tenant": "contoso.onmicrosoft.com",
+    "operation": "Add-AzureADDirectoryRoleMember",
+    "actor": "admin",
+    "target": "jdoe",
+    "source_address": "198.51.100.23",
+    "result": "success",
+    "source": "cloud_audit",
+    "simulated": true
+  }
+]

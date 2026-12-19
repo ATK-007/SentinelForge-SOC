@@ -1,0 +1,22 @@
+[
+  {
+    "facility": "auth",
+    "priority": "notice",
+    "message": "sshd[1123]: Accepted password for jdoe from 10.0.1.10 port 51234 ssh2",
+    "source_address": "10.0.1.10",
+    "account_name": "jdoe",
+    "event_time": "2026-12-19T07:00:15Z",
+    "source": "linux_auth",
+    "simulated": true
+  },
+  {
+    "facility": "auth",
+    "priority": "warning",
+    "message": "sshd[1127]: Failed password for root from 198.51.100.23 port 44192 ssh2",
+    "source_address": "198.51.100.23",
+    "account_name": "root",
+    "event_time": "2026-12-19T07:05:42Z",
+    "source": "linux_auth",
+    "simulated": true
+  }
+]
