@@ -51,7 +51,7 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 ## Phase 8 — Testing and security validation (Steps 25–27)
 - [x] Step 25 — Create an authorized security validation lab
 - [x] Step 26 — Implement comprehensive automated tests
-- [ ] Step 27 — Perform security and performance audits
+- [x] Step 27 — Perform security and performance audits
 
 ## Phase 9 — Deployment and DevSecOps (Steps 28–29)
 - [ ] Step 28 — Create production-style deployment
