@@ -37,7 +37,7 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 ## Phase 5 — Enterprise SOC operations (Steps 17–19)
 - [x] Step 17 — Build incident management
 - [x] Step 18 — Build SLA tracking and escalation
-- [ ] Step 19 — Build the threat hunting workspace
+- [x] Step 19 — Build the threat hunting workspace
 
 ## Phase 6 — SOAR and artificial intelligence (Steps 20–21)
 - [ ] Step 20 — Build automated SOAR playbooks
