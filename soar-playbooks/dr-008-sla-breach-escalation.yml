@@ -1,0 +1,47 @@
+playbook_id: dr-008
+name: SLA Breach Escalation
+description: Escalate SLA breaches to appropriate management levels based on severity and overdue time
+version: 1.0
+enabled: true
+requires_approval: false
+category: sla
+severity: high
+mitre_techniques: []
+steps:
+  - step_id: step_1
+    name: Assess SLA breach severity
+    type: enrich
+    action: enrich
+    indicator: "{{event.incident_severity}}"
+    indicator_type: sla_severity
+    required: true
+  - step_id: step_2
+    name: Determine escalation level
+    type: enrich
+    action: enrich
+    indicator: "{{event.sla_breach_minutes}}"
+    indicator_type: escalation_level
+    required: true
+  - step_id: step_3
+    name: Notify SOC manager
+    type: notify
+    action: notify
+    recipient: soc-manager
+    message: "SLA breach escalation for incident {{event.incident_number}}"
+    required: true
+  - step_id: step_4
+    name: Notify L2 analyst
+    type: notify
+    action: notify
+    recipient: soc-l2-analyst
+    message: "SLA breach escalation for incident {{event.incident_number}} requires attention"
+    required: false
+  - step_id: step_5
+    name: Record escalation
+    type: collect
+    action: collect
+    evidence_types:
+      - sla_escalation_report
+    required: true
+timeout: 300
+retries: 1

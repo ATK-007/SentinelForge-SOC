@@ -1,0 +1,48 @@
+playbook_id: dr-009
+name: Incident Closure Reporting
+description: Generate incident closure reports with summary, timeline, and remediation details
+version: 1.0
+enabled: true
+requires_approval: false
+category: reporting
+severity: low
+mitre_techniques: []
+steps:
+  - step_id: step_1
+    name: Collect incident details
+    type: collect
+    action: collect
+    evidence_types:
+      - incident_details
+      - incident_timeline
+    required: true
+  - step_id: step_2
+    name: Collect evidence records
+    type: collect
+    action: collect
+    evidence_types:
+      - evidence_records
+    required: true
+  - step_id: step_3
+    name: Generate closure report
+    type: collect
+    action: collect
+    evidence_types:
+      - incident_closure_report
+    required: true
+  - step_id: step_4
+    name: Notify stakeholders
+    type: notify
+    action: notify
+    recipient: soc-team
+    message: "Incident {{event.incident_number}} has been closed. Closure report generated."
+    required: false
+  - step_id: step_5
+    name: Archive investigation materials
+    type: collect
+    action: collect
+    evidence_types:
+      - investigation_archive
+    required: false
+timeout: 300
+retries: 1

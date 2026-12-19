@@ -1,0 +1,50 @@
+playbook_id: dr-005
+name: Unauthorized Application Investigation
+description: Investigate unauthorized application installations on endpoints
+version: 1.0
+enabled: true
+requires_approval: false
+category: endpoint
+severity: medium
+mitre_techniques:
+  - T1547
+steps:
+  - step_id: step_1
+    name: Collect application inventory
+    type: collect
+    action: collect
+    evidence_types:
+      - application_inventory
+      - installed_software
+    required: true
+  - step_id: step_2
+    name: Enrich application hash
+    type: enrich
+    action: enrich
+    indicator: "{{event.application_hash}}"
+    indicator_type: file_hash
+    required: true
+  - step_id: step_3
+    name: Enrich application name
+    type: enrich
+    action: enrich
+    indicator: "{{event.application_name}}"
+    indicator_type: process
+    required: true
+  - step_id: step_4
+    name: Check application reputation
+    type: enrich
+    action: enrich
+    indicator: "{{event.application_hash}}"
+    indicator_type: file_hash
+    source: virustotal
+    required: false
+  - step_id: step_5
+    name: Record investigation results
+    type: collect
+    action: collect
+    evidence_types:
+      - unauthorized_application_report
+    required: true
+timeout: 600
+retries: 2

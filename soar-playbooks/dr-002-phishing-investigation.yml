@@ -1,0 +1,58 @@
+playbook_id: dr-002
+name: Phishing Investigation
+description: Investigate phishing alerts by analyzing email headers, attachments, and URLs
+version: 1.0
+enabled: true
+requires_approval: false
+category: email
+severity: high
+mitre_techniques:
+  - T1566
+steps:
+  - step_id: step_1
+    name: Extract email indicators
+    type: enrich
+    action: enrich
+    indicator: "{{event.sender_email}}"
+    indicator_type: email
+    required: true
+  - step_id: step_2
+    name: Enrich sender domain
+    type: enrich
+    action: enrich
+    indicator: "{{event.sender_domain}}"
+    indicator_type: domain
+    required: true
+  - step_id: step_3
+    name: Enrich phishing URLs
+    type: enrich
+    action: enrich
+    indicator: "{{event.suspicious_url}}"
+    indicator_type: url
+    required: false
+  - step_id: step_4
+    name: Analyze email attachments
+    type: collect
+    action: collect
+    evidence_types:
+      - email_header
+      - email_attachment
+      - email_body
+    required: true
+  - step_id: step_5
+    name: Check URL reputation
+    type: enrich
+    action: enrich
+    indicator: "{{event.suspicious_url}}"
+    indicator_type: url
+    source: virustotal
+    required: false
+  - step_id: step_6
+    name: Record phishing investigation results
+    type: collect
+    action: collect
+    evidence_types:
+      - phishing_report
+    required: true
+timeout: 600
+retries: 2

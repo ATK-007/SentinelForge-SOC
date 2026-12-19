@@ -52,6 +52,10 @@ class SoarExecutionBase(BaseSchema):
     result: Optional[str] = None
 
 
+class SoarExecutionCreate(SoarExecutionBase):
+    pass
+
+
 class SoarExecutionResponse(TimestampSchema):
     id: UUID
     playbook_id: UUID
@@ -74,6 +78,10 @@ class ApprovalRequestBase(BaseSchema):
     status: str = Field("pending", min_length=1, max_length=30)
 
 
+class ApprovalRequestCreate(ApprovalRequestBase):
+    pass
+
+
 class ApprovalRequestResponse(TimestampSchema):
     id: UUID
     incident_id: UUID
@@ -88,3 +96,8 @@ class ApprovalRequestResponse(TimestampSchema):
 
 class ApprovalDecision(BaseSchema):
     status: str = Field(..., min_length=1, max_length=30)  # approved or rejected
+
+
+class ApprovalRequestListResponse(BaseSchema):
+    items: List[ApprovalRequestResponse]
+    total: int

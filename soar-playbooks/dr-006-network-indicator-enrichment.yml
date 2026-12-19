@@ -1,0 +1,57 @@
+playbook_id: dr-006
+name: Network Indicator Enrichment
+description: Enrich network indicators (IPs, domains) with threat intelligence and reputation data
+version: 1.0
+enabled: true
+requires_approval: false
+category: network
+severity: medium
+mitre_techniques:
+  - T1071
+steps:
+  - step_id: step_1
+    name: Enrich source IP
+    type: enrich
+    action: enrich
+    indicator: "{{event.source_ip}}"
+    indicator_type: ip
+    required: true
+  - step_id: step_2
+    name: Enrich destination IP
+    type: enrich
+    action: enrich
+    indicator: "{{event.destination_ip}}"
+    indicator_type: ip
+    required: true
+  - step_id: step_3
+    name: Enrich destination domain
+    type: enrich
+    action: enrich
+    indicator: "{{event.destination_domain}}"
+    indicator_type: domain
+    required: false
+  - step_id: step_4
+    name: Check IP reputation with AbuseIPDB
+    type: enrich
+    action: enrich
+    indicator: "{{event.source_ip}}"
+    indicator_type: ip
+    source: abuseipdb
+    required: true
+  - step_id: step_5
+    name: Check IP reputation with VirusTotal
+    type: enrich
+    action: enrich
+    indicator: "{{event.destination_ip}}"
+    indicator_type: ip
+    source: virustotal
+    required: false
+  - step_id: step_6
+    name: Record enrichment results
+    type: collect
+    action: collect
+    evidence_types:
+      - network_indicator_report
+    required: true
+timeout: 300
+retries: 2

@@ -1,0 +1,53 @@
+playbook_id: dr-003
+name: Suspicious Endpoint Investigation
+description: Investigate suspicious endpoint activity including process execution, file modifications, and network connections
+version: 1.0
+enabled: true
+requires_approval: false
+category: endpoint
+severity: high
+mitre_techniques:
+  - T1059
+  - T1055
+  - T1027
+steps:
+  - step_id: step_1
+    name: Collect endpoint telemetry
+    type: collect
+    action: collect
+    evidence_types:
+      - process_list
+      - network_connections
+      - file_modifications
+      - registry_changes
+    required: true
+  - step_id: step_2
+    name: Enrich endpoint IP
+    type: enrich
+    action: enrich
+    indicator: "{{event.source_ip}}"
+    indicator_type: ip
+    required: true
+  - step_id: step_3
+    name: Enrich endpoint hostname
+    type: enrich
+    action: enrich
+    indicator: "{{event.hostname}}"
+    indicator_type: asset
+    required: true
+  - step_id: step_4
+    name: Check process reputation
+    type: enrich
+    action: enrich
+    indicator: "{{event.process_name}}"
+    indicator_type: process
+    required: false
+  - step_id: step_5
+    name: Record investigation results
+    type: collect
+    action: collect
+    evidence_types:
+      - endpoint_investigation_report
+    required: true
+timeout: 900
+retries: 2

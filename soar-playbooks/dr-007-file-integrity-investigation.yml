@@ -1,0 +1,51 @@
+playbook_id: dr-007
+name: File Integrity Alert Investigation
+description: Investigate file integrity modifications on critical system files
+version: 1.0
+enabled: true
+requires_approval: false
+category: file
+severity: high
+mitre_techniques:
+  - T1562
+steps:
+  - step_id: step_1
+    name: Collect file modification details
+    type: collect
+    action: collect
+    evidence_types:
+      - file_modification_log
+      - file_hash
+    required: true
+  - step_id: step_2
+    name: Enrich modified file hash
+    type: enrich
+    action: enrich
+    indicator: "{{event.modified_file_hash}}"
+    indicator_type: file_hash
+    required: true
+  - step_id: step_3
+    name: Check file hash reputation
+    type: enrich
+    action: enrich
+    indicator: "{{event.modified_file_hash}}"
+    indicator_type: file_hash
+    source: virustotal
+    required: true
+  - step_id: step_4
+    name: Identify modification source
+    type: collect
+    action: collect
+    evidence_types:
+      - process_execution_log
+      - user_activity_log
+    required: true
+  - step_id: step_5
+    name: Record investigation results
+    type: collect
+    action: collect
+    evidence_types:
+      - file_integrity_report
+    required: true
+timeout: 600
+retries: 2

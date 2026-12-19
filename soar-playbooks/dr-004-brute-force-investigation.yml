@@ -1,0 +1,50 @@
+playbook_id: dr-004
+name: Brute-Force Investigation
+description: Investigate authentication brute-force attacks by analyzing failed login patterns and source IPs
+version: 1.0
+enabled: true
+requires_approval: false
+category: authentication
+severity: high
+mitre_techniques:
+  - T1110
+steps:
+  - step_id: step_1
+    name: Enrich source IP
+    type: enrich
+    action: enrich
+    indicator: "{{event.source_ip}}"
+    indicator_type: ip
+    required: true
+  - step_id: step_2
+    name: Check IP reputation
+    type: enrich
+    action: enrich
+    indicator: "{{event.source_ip}}"
+    indicator_type: ip
+    source: abuseipdb
+    required: true
+  - step_id: step_3
+    name: Collect authentication logs
+    type: collect
+    action: collect
+    evidence_types:
+      - authentication_logs
+      - failed_login_attempts
+    required: true
+  - step_id: step_4
+    name: Identify targeted accounts
+    type: collect
+    action: collect
+    evidence_types:
+      - targeted_accounts
+    required: true
+  - step_id: step_5
+    name: Record investigation results
+    type: collect
+    action: collect
+    evidence_types:
+      - brute_force_investigation_report
+    required: true
+timeout: 600
+retries: 2

@@ -1,0 +1,48 @@
+playbook_id: dr-010
+name: Detection Tuning Review
+description: Review detection rules for false positives and tuning opportunities
+version: 1.0
+enabled: true
+requires_approval: false
+category: detection
+severity: low
+mitre_techniques: []
+steps:
+  - step_id: step_1
+    name: Collect detection rule performance
+    type: collect
+    action: collect
+    evidence_types:
+      - detection_rule_metrics
+      - false_positive_rate
+    required: true
+  - step_id: step_2
+    name: Analyze false positives
+    type: collect
+    action: collect
+    evidence_types:
+      - false_positive_analysis
+    required: true
+  - step_id: step_3
+    name: Identify tuning opportunities
+    type: collect
+    action: collect
+    evidence_types:
+      - tuning_recommendations
+    required: true
+  - step_id: step_4
+    name: Generate tuning report
+    type: collect
+    action: collect
+    evidence_types:
+      - detection_tuning_report
+    required: true
+  - step_id: step_5
+    name: Notify detection engineering team
+    type: notify
+    action: notify
+    recipient: detection-engineering-team
+    message: "Detection tuning review completed for {{event.detection_rule_id}}"
+    required: false
+timeout: 600
+retries: 1

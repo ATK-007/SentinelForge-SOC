@@ -11,11 +11,15 @@ Versioned REST API v1 is mounted under /api/v1.
 """
 
 import json
+import os
+import uuid
+from pathlib import Path
 from contextlib import asynccontextmanager
 
+import yaml
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.api.v1 import (
     alerts,
@@ -46,6 +50,7 @@ from app.middleware.security import (
     SensitivePathMiddleware,
 )
 from app.models.user import Role
+from app.services.soar import soar_engine
 
 
 # Default roles with their permissions (JSON string).
@@ -132,7 +137,8 @@ DEFAULT_ROLES = [
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Seed default roles on startup; dispose engine on shutdown."""
+    """Seed default roles and SOAR playbooks on startup; dispose engine on shutdown."""
+    # Seed default roles
     async with AsyncSessionLocal() as session:
         for role_data in DEFAULT_ROLES:
             result = await session.execute(
@@ -141,6 +147,32 @@ async def lifespan(app: FastAPI):
             if result.scalar_one_or_none() is None:
                 session.add(Role(**role_data))
         await session.commit()
+
+    # Register SOAR playbooks from YAML files
+    playbooks_dir = Path(__file__).resolve().parent.parent / "soar-playbooks"
+    if playbooks_dir.exists():
+        for yaml_file in playbooks_dir.glob("*.yml"):
+            try:
+                with open(yaml_file, "r") as f:
+                    playbook_data = yaml.safe_load(f)
+                if playbook_data and "rule_id" in playbook_data:
+                    from app.models.soar import SoarPlaybook
+                    playbook = SoarPlaybook(
+                        id=uuid4(),
+                        name=playbook_data.get("name", playbook_data.get("rule_id", "Unknown")),
+                        description=playbook_data.get("description", ""),
+                        steps=playbook_data.get("steps", []),
+                        enabled=playbook_data.get("enabled", True),
+                        requires_approval=playbook_data.get("requires_approval", False),
+                    )
+                    soar_engine.register_playbook(playbook)
+            except Exception as exc:
+                # Log but don't fail startup
+                import logging
+                logging.getLogger(__name__).warning(
+                    f"Failed to load playbook {yaml_file}: {exc}"
+                )
+
     yield
     await engine.dispose()
 
