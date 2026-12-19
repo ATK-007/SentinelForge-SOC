@@ -1,141 +1,129 @@
-# Microsoft Sentinel & Defender XDR Integration Guide
-
-**Component:** Microsoft Sentinel and Microsoft Defender XDR connectors  
-**Status:** Implemented (simulation mode by default; live mode opt-in)  
-**Live integration:** Disabled by default — never enabled without explicit credentials and testing
+# Microsoft Integration Guide
 
 ## Overview
 
-SentinelForge includes two modular Microsoft connectors:
+SentinelForge integrates with Microsoft Sentinel and Microsoft Defender XDR for centralized security monitoring and incident response.
 
-| Connector | Source | API | Capabilities |
-|-----------|--------|-----|--------------|
-| Microsoft Sentinel | `microsoft-sentinel` | Azure Security Insights (ARM) | Alert retrieval, incident retrieval/sync, health |
-| Microsoft Defender XDR | `microsoft-defender-xdr` | api.securitycenter.microsoft.com | Alert retrieval, incident sync, advanced hunting (KQL), endpoint inventory, health |
+## Microsoft Sentinel Integration
 
-Both connectors use **Azure AD OAuth2 client-credentials authentication** and support:
-- Pagination (`$top`)
-- Retries with exponential backoff
-- HTTP 429 rate-limit handling (honors `Retry-After`)
-- Synchronization checkpoints for incremental sync
-- Structured error reporting
+### Configuration
+
+1. Navigate to **Connector Configuration** in the left navigation
+2. Click **Add Connector**
+3. Select **Microsoft Sentinel** as connector type
+4. Fill in configuration:
+   - Tenant ID
+   - Client ID
+   - Client secret
+   - Subscription ID
+   - Resource group
+   - Workspace name
+5. Click **Create**
+
+### Authentication
+
+Microsoft Sentinel uses Azure AD OAuth2 client-credentials authentication:
+
+1. Register an application in Azure AD
+2. Grant API permissions:
+   - Microsoft Security Insights (Microsoft Sentinel)
+   - Microsoft Graph (for user information)
+3. Create a client secret
+4. Configure the connector with tenant ID, client ID, and client secret
+
+### Supported Operations
+
+- Security alert retrieval
+- Incident retrieval and synchronization
 - Connector health monitoring
 
-## Authentication
+### Example Configuration
 
-Both connectors authenticate via the Azure AD OAuth2 client-credentials flow:
-
-```
-POST https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token
-```
-
-Required app registration permissions (least privilege):
-
-**Microsoft Sentinel (Azure Security Insights / ARM):**
-- `https://management.azure.com/.default`
-- Azure RBAC: `Microsoft.SecurityInsights/alerts/read`, `Microsoft.SecurityInsights/incidents/read` on the target resource group/workspace
-
-**Microsoft Defender XDR:**
-- `https://api.securitycenter.microsoft.com/.default`
-- API permissions: `Alert.Read.All`, `Incident.Read.All`, `Machine.Read.All` (for endpoint inventory), `AdvancedHunting.Read.All` (for hunting queries)
-
-Configure these in `.env`:
-
-```env
-# Microsoft Sentinel
-MICROSOFT_TENANT_ID=<azure-ad-tenant-id>
-MICROSOFT_CLIENT_ID=<app-registration-client-id>
-MICROSOFT_CLIENT_SECRET=<client-secret>
-
-Sentinel-specific (ARM):
-SENTINEL_SUBSCRIPTION_ID=<azure-subscription-id>
-SENTINEL_RESOURCE_GROUP=<resource-group>
-SENTINEL_WORKSPACE_NAME=<log-analytics-workspace-name>
-
-# Microsoft Defender XDR
-DEFENDER_TENANT_ID=<azure-ad-tenant-id>
-DEFENDER_CLIENT_ID=<app-registration-client-id>
-DEFENDER_CLIENT_SECRET=<client-secret>
+```yaml
+connector_name: microsoft-sentinel
+tenant_id: your-tenant-id
+client_id: your-client-id
+client_secret: your-client-secret
+subscription_id: your-subscription-id
+resource_group: your-resource-group
+workspace_name: your-workspace-name
+enabled: true
+live_mode: false
 ```
 
-## Configuration
+## Microsoft Defender XDR Integration
 
-Enable live mode only after credentials are provisioned and tested:
+### Configuration
 
-```env
-SIMULATION_MODE=true
-LIVE_CONNECTORS_ENABLED=false
+1. Navigate to **Connector Configuration** in the left navigation
+2. Click **Add Connector**
+3. Select **Microsoft Defender XDR** as connector type
+4. Fill in configuration:
+   - Tenant ID
+   - Client ID
+   - Client secret
+5. Click **Create**
 
-# Microsoft connectors (live mode)
-ENABLE_SENTINEL=false
-ENABLE_DEFENDER=false
+### Authentication
+
+Microsoft Defender XDR uses Azure AD OAuth2 client-credentials authentication:
+
+1. Register an application in Azure AD
+2. Grant API permissions:
+   - Microsoft Defender XDR API
+   - Microsoft Graph API (for user information)
+3. Create a client secret
+4. Configure the connector with tenant ID, client ID, and client secret
+
+### Supported Operations
+
+- Security alert retrieval
+- Incident retrieval and synchronization
+- Advanced hunting queries
+- Endpoint inventory
+- Connector health monitoring
+
+### Example Configuration
+
+```yaml
+connector_name: microsoft-defender-xdr
+tenant_id: your-tenant-id
+client_id: your-client-id
+client_secret: your-client-secret
+enabled: true
+live_mode: false
 ```
 
-When `ENABLE_SENTINEL=true` and `LIVE_CONNECTORS_ENABLED=true`, the Sentinel connector attempts a real token + API call against Azure. It reports `status: live` only on success; otherwise `status: disconnected`.
+## Microsoft Integration Best Practices
 
-## Licensing
+1. **Use Least Privilege**: Grant only necessary permissions
+2. **Rotate Secrets**: Regularly rotate client secrets
+3. **Monitor Connector Health**: Monitor connector health status
+4. **Review Logs**: Review connector logs regularly
+5. **Test Connectors**: Test connectors regularly
 
-- **Microsoft Sentinel:** Requires an Azure Log Analytics workspace and Microsoft Sentinel solution enabled. Billing is based on data ingestion and analytics rules.
-- **Microsoft Defender XDR:** Requires Microsoft Defender for Endpoint / Defender for Office 365 / Defender for Identity licenses (or Microsoft 365 E5 / security add-ons) and API access enabled.
+## Troubleshooting Microsoft Integrations
 
-These are **paid enterprise services**. SentinelForge works fully without them in Simulation Mode.
+| Issue | Solution |
+|-------|----------|
+| Authentication failed | Check client ID, client secret, and tenant ID |
+| Connector disconnected | Check network connectivity and credentials |
+| No alerts retrieved | Check connector permissions and filters |
+| High latency | Check network latency and API rate limits |
 
-## Connector status
+## Security Considerations
 
-The connector health endpoint reports one of four statuses:
+- Never hardcode credentials
+- Use environment variables for secrets
+- Rotate secrets regularly
+- Monitor connector health
+- Review connector logs regularly
 
-| Status | Meaning |
-|--------|---------|
-| `simulated` | Connector returns labeled synthetic data (default, no network calls) |
-| `disabled` | Connector feature flag is off |
-| `disconnected` | Live mode attempted but connection/auth failed |
-| `live` | Real connection tested and succeeded against Microsoft cloud |
+## Troubleshooting
 
-A connector is **never** marked `live` unless a real authentication and API call against the actual Microsoft service succeeds.
-
-## API endpoints
-
-```bash
-# List all connectors with health
-GET /api/v1/connectors
-
-# Connector health
-GET /api/v1/connectors/microsoft-sentinel
-GET /api/v1/connectors/microsoft-defender-xdr
-
-# Connect (attempts live connection if live_mode enabled)
-POST /api/v1/connectors/microsoft-sentinel/connect
-
-# Fetch alerts (simulated by default)
-POST /api/v1/connectors/microsoft-sentinel/fetch?limit=50
-POST /api/v1/connectors/microsoft-defender-xdr/fetch?limit=50
-
-# Fetch incidents
-POST /api/v1/connectors/microsoft-defender-xdr/fetch?limit=50
-
-# Defender XDR advanced hunting (KQL, live mode only)
-POST /api/v1/connectors/microsoft-defender-xdr/hunt
-  Body: { "query": "DeviceProcessEvents | take 10", "timespan": "P1D" }
-
-# Defender XDR endpoint inventory (live mode only)
-GET /api/v1/connectors/microsoft-defender-xdr/endpoints
-```
-
-## Mock connectors (no Microsoft cloud access)
-
-When `ENABLE_SENTINEL=false` / `ENABLE_DEFENDER=false` (the default), the connectors run in **simulation mode** and return clearly labeled synthetic alerts (`simulated=true`). This allows full demonstration and testing without any Microsoft cloud subscription or credentials.
-
-## Security boundaries
-
-- Never hardcode client secrets — use `.env` (gitignored) or a secret manager.
-- Client secrets and tenant IDs are never logged.
-- Live Microsoft integration is disabled by default.
-- Do not query production Microsoft tenants from a development instance without authorization.
-- All simulated alerts carry `simulated=true` and `source_connector=microsoft_sentinel` / `microsoft_defender_xdr`.
-
-## Limitations
-
-- Live integration is a framework; actual production use requires valid Azure app registrations, API permissions, and testing against real Microsoft tenants.
-- Advanced hunting queries use the Defender XDR `/api/advancedqueries/run` endpoint (KQL).
-- Sentinel alert retrieval uses the Azure ARM Security Insights API (`2022-07-01-preview`).
-- Rate limits and throttling from Microsoft APIs are handled with retries; persistent 429s mark the connector `disconnected`.
+| Issue | Solution |
+|-------|----------|
+| Authentication failed | Check credentials and permissions |
+| Connector disconnected | Check network connectivity |
+| No data retrieved | Check connector configuration |
+| High latency | Check network and API limits |
