@@ -28,11 +28,11 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 - [x] Step 11 — Build centralized log ingestion
 
 ## Phase 4 — Threat detection and intelligence (Steps 12–16)
-- [ ] Step 12 — Build the detection engineering engine
-- [ ] Step 13 — Integrate threat intelligence
-- [ ] Step 14 — Implement MITRE ATT&CK mapping
-- [ ] Step 15 — Implement risk scoring and event correlation
-- [ ] Step 16 — Implement behavioral analytics and vulnerability monitoring
+- [x] Step 12 — Build the detection engineering engine
+- [x] Step 13 — Integrate threat intelligence
+- [x] Step 14 — Implement MITRE ATT&CK mapping
+- [x] Step 15 — Implement risk scoring and event correlation
+- [x] Step 16 — Implement behavioral analytics and vulnerability monitoring
 
 ## Phase 5 — Enterprise SOC operations (Steps 17–19)
 - [ ] Step 17 — Build incident management
@@ -77,4 +77,4 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 
 ---
 
-Progress: 11 / 43 steps complete (25.6%)
+Progress: 16 / 43 steps complete (37.2%)
