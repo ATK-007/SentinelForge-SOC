@@ -17,21 +17,21 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 
 ## Phase 2 — Core application development (Steps 4–6)
 - [x] Step 4 — Configure the development environment
-- [x] Step 5 — Build the backend and database
-- [x] Step 6 — Implement enterprise authentication and security
+- [ ] Step 5 — Build the backend and database
+- [ ] Step 6 — Implement enterprise authentication and security
 
 ## Phase 3 — Security monitoring and data ingestion (Steps 7–11)
-- [x] Step 7 — Build a realistic SOC simulation environment
-- [x] Step 8 — Integrate Wazuh and Sysmon
-- [x] Step 9 — Integrate Microsoft Sentinel and Defender XDR
-- [x] Step 10 — Add network security monitoring
-- [x] Step 11 — Build centralized log ingestion
+- [ ] Step 7 — Build a realistic SOC simulation environment
+- [ ] Step 8 — Integrate Wazuh and Sysmon
+- [ ] Step 9 — Integrate Microsoft Sentinel and Defender XDR
+- [ ] Step 10 — Add network security monitoring
+- [ ] Step 11 — Build centralized log ingestion
 
 ## Phase 4 — Threat detection and intelligence (Steps 12–16)
-- [x] Step 12 — Build the detection engineering engine
-- [x] Step 13 — Integrate threat intelligence
-- [x] Step 14 — Implement MITRE ATT&CK mapping
-- [x] Step 15 — Implement risk scoring and event correlation
+- [ ] Step 12 — Build the detection engineering engine
+- [ ] Step 13 — Integrate threat intelligence
+- [ ] Step 14 — Implement MITRE ATT&CK mapping
+- [ ] Step 15 — Implement risk scoring and event correlation
 - [ ] Step 16 — Implement behavioral analytics and vulnerability monitoring
 
 ## Phase 5 — Enterprise SOC operations (Steps 17–19)
@@ -50,7 +50,7 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 
 ## Phase 8 — Testing and security validation (Steps 25–27)
 - [ ] Step 25 — Create an authorized security validation lab
-- [ ] Step 26 — Implement comprehensive automated testing
+- [ ] Step 26 — Implement comprehensive automated tests
 - [ ] Step 27 — Perform security and performance audits
 
 ## Phase 9 — Deployment and DevSecOps (Steps 28–29)
@@ -77,4 +77,4 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 
 ---
 
-Progress: 15 / 43 steps complete (34.9%)
+Progress: 4 / 43 steps complete (9.3%)
