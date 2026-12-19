@@ -9,7 +9,7 @@
   }
 
   body {
-    @apply bg-sentinel-dark text-sentinel-foreground;
+    @apply bg-sentinel-dark text-sentinel-cyan;
     font-feature-settings: "rlig" 1, "calt" 1;
   }
 }
