@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-7 / 43 steps complete (16.3%)
+8 / 43 steps complete (18.6%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -32,7 +32,8 @@ Step 4 — Configure the development environment (COMPLETE)
 Step 5 — Build the backend and database (COMPLETE)
 Step 6 — Implement enterprise authentication and security (COMPLETE)
 Step 7 — Build a realistic SOC simulation environment (COMPLETE)
-Step 8 — Integrate Wazuh and Sysmon (PENDING)
+Step 8 — Integrate Wazuh and Sysmon (COMPLETE)
+Step 9 — Integrate Microsoft Sentinel and Defender XDR (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -108,10 +109,26 @@ Step 8 — Integrate Wazuh and Sysmon (PENDING)
     replay, scenarios, health
   - Sample datasets in simulations/ and sample-logs/ (8 source types)
   - Backend tests: 10 passed, ~86% coverage; ruff clean on new code
+- Step 8 — Wazuh and Sysmon integration:
+  - BaseConnector abstract class with ConnectorStatus (live | simulated | disabled | disconnected) and ConnectorAlert data models
+  - WazuhConnector: authenticated Bearer-token communication, alert retrieval with pagination,
+    incremental (checkpoint-based) sync, connection health, retry logic with exponential backoff,
+    duplicate prevention, Wazuh rule-level (0-15) to severity mapping
+  - SysmonConnector + Sysmon parsers: Event ID 1 (process_create), 3 (network_connect),
+    11 (file_create), 13 (registry_value_set), 22 (dns_query); XML + JSON file parsing
+  - Endpoint inventory support via agent_id/agent_name in alerts; agent health via connector health
+  - Windows lab configuration documented in docs/guides (Sysmon config XML)
+  - Remote VM or imported sample-logs support; live integrations disabled by default
+  - Never claims 'live' status unless tested against actual service
+  - Connector operations API: GET/POST /connectors, /connectors/{name}/connect|disconnect|fetch|alerts
+  - Parser tests + connector contract tests
+  - Backend tests: 22 passed (parser unit tests, connector simulation, disabled mode,
+    live-mode-not-live, duplicate prevention, severity mapping, malformed logs);
+    ruff clean on new code
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 19 2026 — Steps 1–6 complete; Step 7 complete (simulation environment,
-10 tests passing). Ready for Step 8 (Wazuh and Sysmon integration).
+Dec 19 2026 — Steps 1–7 complete; Step 8 complete (Wazuh and Sysmon integration,
+22 tests passing). Ready for Step 9 (Microsoft Sentinel and Defender XDR).

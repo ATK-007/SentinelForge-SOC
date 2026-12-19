@@ -22,7 +22,7 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 
 ## Phase 3 — Security monitoring and data ingestion (Steps 7–11)
 - [x] Step 7 — Build a realistic SOC simulation environment
-- [ ] Step 8 — Integrate Wazuh and Sysmon
+- [x] Step 8 — Integrate Wazuh and Sysmon
 - [ ] Step 9 — Integrate Microsoft Sentinel and Defender XDR
 - [ ] Step 10 — Add network security monitoring
 - [ ] Step 11 — Build centralized log ingestion
@@ -77,4 +77,4 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 
 ---
 
-Progress: 7 / 43 steps complete (16.3%)
+Progress: 8 / 43 steps complete (18.6%)

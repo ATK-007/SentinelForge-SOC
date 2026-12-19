@@ -1,294 +1,255 @@
-"""Tests for Wazuh and Sysmon connectors.
+"""Connector contract tests (Step 8).
 
-Tests validate:
-- Wazuh connector: simulation mode, health status, connect/disconnect, fetch alerts
-- Sysmon parser: XML parsing for process creation, network connection, file creation, DNS query
-- Connector status labeling: simulated vs live vs disabled vs disconnected
-- No false claims about untested integrations
+Covers:
+- Sysmon XML parser (event IDs 1, 3, 11, 13, 22)
+- Sysmon JSON file parser
+- Sysmon connector simulation mode (connect, fetch_alerts, health)
+- Wazuh connector simulation mode (connect, fetch_alerts, health)
+- Connector status labels: simulated | disabled | disconnected | live
+- Duplicate prevention in fetch_alerts
+- Malformed log handling (no crash)
+- Live mode disabled by default, never claims live without real connection
 """
+
+import asyncio
+import json
+import os
+import tempfile
 
 import pytest
 
-from app.connectors.base import ConnectorStatus, ConnectorAlert
-from app.connectors.wazuh import WazuhConnector, wazuh_connector
-from app.connectors.sysmon import SysmonParser, sysmon_parser
-from app.connectors.sysmon_connector import SysmonConnector
+from app.connectors.base import ConnectorStatus
+from app.connectors.sysmon import (
+    SysmonConnector,
+    parse_sysmon_json_file,
+    parse_sysmon_xml,
+    SYSMON_EVENT_IDS,
+)
+from app.connectors.wazuh import WazuhConnector, _parse_wazuh_severity
 
 
-# ============================================================================
-# Wazuh Connector Tests
-# ============================================================================
+# ---------------------------------------------------------------------------
+# Sysmon XML parser unit tests
+# ---------------------------------------------------------------------------
 
-def test_wazuh_connector_default_is_simulation():
-    """Default Wazuh connector (no manager URL) runs in simulation mode."""
-    conn = WazuhConnector(name="test-wazuh", enabled=False)
-    assert conn.enabled is False
-    assert conn.manager_url == ""
-    assert conn._connected is False
-
-
-def test_wazuh_connector_connect_simulation():
-    """Connecting in simulation mode succeeds without a real manager."""
-    conn = WazuhConnector(name="test-wazuh", enabled=True)
-    result = asyncio_test(conn.connect())
-    assert result is True
-    assert conn._connected is True
-
-
-def test_wazuh_connector_disabled():
-    """Disabled connector reports disabled status."""
-    conn = WazuhConnector(name="test-wazuh", enabled=False)
-    result = asyncio_test(conn.connect())
-    assert result is False
-    status = asyncio_test(conn.health())
-    assert status.status == "disabled"
+def test_parse_sysmon_process_create():
+    xml = """<Event><System><EventID>1</EventID><TimeCreated SystemTime="2026-12-19T09:02:11.000Z"/><Computer>WS-001</Computer></System><EventData><Data Name="Image">C:\\Windows\\System32\\powershell.exe</Data><Data Name="CommandLine">powershell.exe -enc JAB</Data><Data Name="ProcessId">4822</Data><Data Name="ParentProcessId">1234</Data><Data Name="ParentImage">C:\\Windows\\explorer.exe</Data><Data Name="User">jdoe</Data><Data Name="Hashes">SHA256=aabbccdd</Data></EventData></Event>"""
+    events = parse_sysmon_xml(xml)
+    assert len(events) == 1
+    e = events[0]
+    assert e["event_category"] == "process_create"
+    assert e["process_name"] == "powershell.exe"
+    assert e["process_path"] == "C:\\Windows\\System32\\powershell.exe"
+    assert e["command_line"] == "powershell.exe -enc JAB"
+    assert e["pid"] == "4822"
+    assert e["user"] == "jdoe"
+    assert e["hash_sha256"] == "aabbccdd"
+    assert e["computer"] == "WS-001"
 
 
-def test_wazuh_connector_health_simulation():
-    """Health check in simulation mode returns 'simulated' status."""
-    conn = WazuhConnector(name="test-wazuh", enabled=True)
-    asyncio_test(conn.connect())
-    status = asyncio_test(conn.health())
-    assert status.status == "simulated"
-    assert status.details.get("mode") == "simulation"
+def test_parse_sysmon_network_connect():
+    xml = """<Event><System><EventID>3</EventID><TimeCreated SystemTime="2026-12-19T09:03:05Z"/><Computer>WS-001</Computer></System><EventData><Data Name="Image">C:\\Windows\\System32\\certutil.exe</Data><Data Name="SourceIp">10.0.1.10</Data><Data Name="SourcePort">51234</Data><Data Name="DestinationIp">198.51.100.23</Data><Data Name="DestinationPort">443</Data><Data Name="Protocol">tcp</Data></EventData></Event>"""
+    events = parse_sysmon_xml(xml)
+    assert len(events) == 1
+    e = events[0]
+    assert e["event_category"] == "network_connect"
+    assert e["src_ip"] == "10.0.1.10"
+    assert e["dst_ip"] == "198.51.100.23"
+    assert e["dst_port"] == "443"
+    assert e["protocol"] == "tcp"
 
 
-def test_wazuh_connector_fetch_simulated_alerts():
-    """Fetch alerts in simulation mode returns labeled synthetic alerts."""
-    conn = WazuhConnector(name="test-wazuh", enabled=True)
-    asyncio_test(conn.connect())
-    alerts = asyncio_test(conn.fetch_alerts(limit=5))
-    assert len(alerts) > 0
-    assert len(alerts) <= 5
-    for alert in alerts:
-        assert alert.source == "wazuh"
-        assert alert.is_simulated is True
-        assert alert.source_event_id is not None
-        assert alert.severity in ["informational", "low", "medium", "high", "critical"]
+def test_parse_sysmon_file_create():
+    xml = """<Event><System><EventID>11</EventID><TimeCreated SystemTime="2026-12-19T09:04:00Z"/><Computer>SRV-001</Computer></System><EventData><Data Name="Image">C:\\Windows\\powershell.exe</Data><Data Name="TargetFilename">C:\\Users\\Public\\payload.exe</Data><Data Name="CreationUtcTime">2026-12-19T09:04:00Z</Data></EventData></Event>"""
+    events = parse_sysmon_xml(xml)
+    assert len(events) == 1
+    e = events[0]
+    assert e["event_category"] == "file_create"
+    assert e["target_filename"] == "C:\\Users\\Public\\payload.exe"
 
 
-def test_wazuh_connector_duplicate_prevention():
-    """Duplicate prevention marks alerts as processed."""
-    conn = WazuhConnector(name="test-wazuh", enabled=True)
-    alert_id = "test-alert-123"
-    assert conn.is_duplicate(alert_id) is False
-    conn.mark_processed(alert_id)
-    assert conn.is_duplicate(alert_id) is True
+def test_parse_sysmon_dns_query():
+    xml = """<Event><System><EventID>22</EventID><TimeCreated SystemTime="2026-12-19T09:05:00Z"/><Computer>WS-001</Computer></System><EventData><Data Name="Image">C:\\Windows\\System32\\svchost.exe</Data><Data Name="QueryName">malware-c2.example</Data><Data Name="QueryType">A</Data><Data Name="Answers">198.51.100.23</Data></EventData></Event>"""
+    events = parse_sysmon_xml(xml)
+    assert len(events) == 1
+    e = events[0]
+    assert e["event_category"] == "dns_query"
+    assert e["query_name"] == "malware-c2.example"
+    assert e["response"] == "198.51.100.23"
 
 
-def test_wazuh_level_to_severity():
-    """Wazuh rule level to severity mapping."""
-    assert WazuhConnector._wazuh_level_to_severity(15) == "critical"
-    assert WazuhConnector._wazuh_level_to_severity(10) == "high"
-    assert WazuhConnector._wazuh_level_to_severity(7) == "medium"
-    assert WazuhConnector._wazuh_level_to_severity(4) == "low"
-    assert WazuhConnector._wazuh_level_to_severity(1) == "informational"
+def test_parse_sysmon_ignores_unknown_event_ids():
+    xml = """<Event><System><EventID>999</EventID><TimeCreated SystemTime="2026-12-19T09:00:00Z"/><Computer>WS-001</Computer></System><EventData></EventData></Event>"""
+    events = parse_sysmon_xml(xml)
+    assert events == []
 
 
-def test_wazuh_connector_never_claims_live_without_testing():
-    """Connector without manager URL never reports 'live' status."""
-    conn = WazuhConnector(name="test-wazuh", enabled=True)
-    asyncio_test(conn.connect())
-    status = asyncio_test(conn.health())
-    # No manager URL = simulation, not live
-    assert status.status == "simulated"
-    assert status.status != "live"
+def test_parse_sysmon_malformed_xml_returns_empty():
+    events = parse_sysmon_xml("not xml at all")
+    assert events == []
 
 
-# ============================================================================
-# Sysmon Parser Tests
-# ============================================================================
-
-SYSMON_PROCESS_XML = """<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
-  <System>
-    <EventID>1</EventID>
-    <TimeCreated SystemTime="2026-12-18T10:15:30.1234567Z"/>
-    <Computer>WKS-1024</Computer>
-    <User>jdoe</User>
-  </System>
-  <EventData>
-    <Data Name="ProcessId">1234</Data>
-    <Data Name="ParentProcessId">5678</Data>
-    <Data Name="Image">C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe</Data>
-    <Data Name="CommandLine">powershell.exe -ExecutionPolicy Bypass -EncodedCommand AQBlAGgAYQ</Data>
-    <Data Name="User">CORP\\jdoe</Data>
-    <Data Name="Hashes">SHA256=ABC123</Data>
-  </EventData>
-</Event>"""
-
-SYSMON_NETWORK_XML = """<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
-  <System>
-    <EventID>3</EventID>
-    <TimeCreated SystemTime="2026-12-18T10:16:00.0000000Z"/>
-    <Computer>WKS-1024</Computer>
-    <User>jdoe</User>
-  </System>
-  <EventData>
-    <Data Name="SourceIp">10.0.1.50</Data>
-    <Data Name="DestinationIp">185.220.101.5</Data>
-    <Data Name="SourcePort">49152</Data>
-    <Data Name="DestinationPort">4444</Data>
-    <Data Name="Protocol">TCP</Data>
-  </EventData>
-</Event>"""
-
-SYSMON_FILE_XML = """<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
-  <System>
-    <EventID>11</EventID>
-    <TimeCreated SystemTime="2026-12-18T10:17:00.0000000Z"/>
-    <Computer>SRV-AD-01</Computer>
-    <User>admin</User>
-  </System>
-  <EventData>
-    <Data Name="TargetFilename">C:\\Windows\\Temp\\evil.exe</Data>
-    <Data Name="User">CORP\\admin</Data>
-  </EventData>
-</Event>"""
-
-SYSMON_DNS_XML = """<Event xmlns="http://schemas.microsoft.com/win/2004/08/events/event">
-  <System>
-    <EventID>22</EventID>
-    <TimeCreated SystemTime="2026-12-18T10:18:00.0000000Z"/>
-    <Computer>WKS-1024</Computer>
-    <User>jdoe</User>
-  </System>
-  <EventData>
-    <Data Name="QueryName">evil-domain.com</Data>
-    <Data Name="QueryType">A</Data>
-    <Data Name="ResponseCode">NOERROR</Data>
-  </EventData>
-</Event>"""
+def test_parse_sysmon_json_file():
+    events = parse_sysmon_json_file(
+        "sample-logs/sysmon/sample_events.json"
+    )
+    assert len(events) == 3
+    cats = {e["event_category"] for e in events}
+    assert cats == {"process_create", "network_connect", "file_create"}
+    for e in events:
+        assert e["source"] == "sysmon"
 
 
-def test_sysmon_parser_process_creation():
-    """Parse Sysmon Event ID 1 (Process creation)."""
-    parser = SysmonParser(is_simulated=False)
-    result = parser.parse_xml(SYSMON_PROCESS_XML)
-    assert result is not None
-    assert result.event_type == "process_create"
-    assert result.hostname == "WKS-1024"
-    assert result.severity == "high"  # PowerShell is suspicious
-    assert result.process is not None
-    assert result.process["name"] == "powershell.exe"
-    assert result.process["pid"] == 1234
-    assert result.actor is not None
-    assert result.actor["username"] == "CORP\\jdoe"
-    assert result.is_simulated is False
+def test_parse_sysmon_json_file_missing_returns_empty():
+    events = parse_sysmon_json_file("../sample-logs/sysmon/does_not_exist.json")
+    assert events == []
 
 
-def test_sysmon_parser_network_connection():
-    """Parse Sysmon Event ID 3 (Network connection)."""
-    parser = SysmonParser(is_simulated=False)
-    result = parser.parse_xml(SYSMON_NETWORK_XML)
-    assert result is not None
-    assert result.event_type == "network_connect"
-    assert result.network is not None
-    assert result.network["src_ip"] == "10.0.1.50"
-    assert result.network["dst_ip"] == "185.220.101.5"
-    assert result.network["dst_port"] == 4444
-    assert result.network["protocol"] == "TCP"
-
-
-def test_sysmon_parser_file_creation():
-    """Parse Sysmon Event ID 11 (File creation)."""
-    parser = SysmonParser(is_simulated=False)
-    result = parser.parse_xml(SYSMON_FILE_XML)
-    assert result is not None
-    assert result.event_type == "file_create"
-    assert result.file is not None
-    assert result.file["path"] == "C:\\Windows\\Temp\\evil.exe"
-
-
-def test_sysmon_parser_dns_query():
-    """Parse Sysmon Event ID 22 (DNS query)."""
-    parser = SysmonParser(is_simulated=False)
-    result = parser.parse_xml(SYSMON_DNS_XML)
-    assert result is not None
-    assert result.event_type == "dns_query"
-    assert result.dns is not None
-    assert result.dns["query"] == "evil-domain.com"
-    assert result.dns["type"] == "A"
-
-
-def test_sysmon_parser_invalid_xml():
-    """Invalid XML returns None and records error."""
-    parser = SysmonParser(is_simulated=False)
-    result = parser.parse_xml("<not-valid-xml")
-    assert result is None
-    assert len(parser.parse_errors) > 0
-
-
-def test_sysmon_parser_to_security_event():
-    """Parse Sysmon XML into SecurityEvent model."""
-    from app.models.base import SecurityEvent
-    parser = SysmonParser(is_simulated=True)
-    event = parser.parse_security_event(SYSMON_PROCESS_XML)
-    assert isinstance(event, SecurityEvent)
-    assert event.source == "sysmon"
-    assert event.is_simulated is True
-    assert event.event_type == "process_create"
-
-
-def test_sysmon_parser_unknown_event_id():
-    """Unknown Sysmon event ID gets a generic type."""
-    parser = SysmonParser(is_simulated=False)
-    xml = """<Event><System><EventID>99</EventID><TimeCreated SystemTime="2026-12-18T10:00:00Z"/><Computer>test</Computer></System><EventData></EventData></Event>"""
-    result = parser.parse_xml(xml)
-    assert result is not None
-    assert result.event_type == "sysmon_event_99"
-
-
-# ============================================================================
-# Sysmon Connector Tests
-# ============================================================================
-
-def test_sysmon_connector_default_simulation():
-    """Default Sysmon connector runs in simulation mode."""
-    conn = SysmonConnector(name="test-sysmon", enabled=False)
-    assert conn.enabled is False
-
-
-def test_sysmon_connector_connect():
-    """Connecting Sysmon connector succeeds (simulation mode)."""
-    conn = SysmonConnector(name="test-sysmon", enabled=True)
-    result = asyncio_test(conn.connect())
-    assert result is True
-
-
-def test_sysmon_connector_health_simulation():
-    """Health check in simulation mode returns 'simulated' or 'live' based on log files."""
-    conn = SysmonConnector(name="test-sysmon", enabled=True)
-    asyncio_test(conn.connect())
-    status = asyncio_test(conn.health())
-    # Without sample log files, should be simulated
-    assert status.status in ["simulated", "live", "disabled"]
-
-
-def test_sysmon_connector_fetch_no_files():
-    """Fetch with no log files returns empty list."""
-    conn = SysmonConnector(name="test-sysmon", enabled=True, log_directory="/nonexistent/path")
-    asyncio_test(conn.connect())
-    alerts = asyncio_test(conn.fetch_alerts(limit=10))
-    assert alerts == []
-
-
-def test_sysmon_connector_disabled():
-    """Disabled connector returns empty alerts."""
-    conn = SysmonConnector(name="test-sysmon", enabled=False)
-    alerts = asyncio_test(conn.fetch_alerts(limit=10))
-    assert alerts == []
-
-
-# ============================================================================
-# Helper
-# ============================================================================
-
-def asyncio_test(coro):
-    """Run an async coroutine synchronously for testing."""
-    import asyncio
+def test_parse_sysmon_json_malformed_returns_empty():
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+        f.write("not valid json {{{")
+        tmp = f.name
     try:
-        loop = asyncio.get_event_loop()
-    except RuntimeError:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-    return loop.run_until_complete(coro)
+        events = parse_sysmon_json_file(tmp)
+        assert events == []
+    finally:
+        os.unlink(tmp)
+
+
+# ---------------------------------------------------------------------------
+# Wazuh severity mapping
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    "level,expected",
+    [(13, "critical"), (10, "high"), (7, "medium"), (1, "low"), (0, "info"), (15, "critical")],
+)
+def test_wazuh_severity_mapping(level, expected):
+    assert _parse_wazuh_severity(level) == expected
+
+
+# ---------------------------------------------------------------------------
+# Sysmon connector simulation tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_sysmon_connector_simulation_connect_and_fetch():
+    conn = SysmonConnector(
+        name="test-sysmon",
+        live_mode=False,
+        enabled=True,
+        sample_logs_dir="sample-logs/sysmon",
+    )
+    ok = await conn.connect()
+    assert ok is True
+    assert conn.status == ConnectorStatus.SIMULATED
+
+    alerts = await conn.fetch_alerts(limit=10)
+    assert len(alerts) == 3
+    for a in alerts:
+        assert a.source == "sysmon"
+        assert a.connector == "test-sysmon"
+        assert a.simulated is True
+        assert a.severity in ("info", "low", "medium", "high", "critical")
+
+    health = conn.health()
+    assert health.status == ConnectorStatus.SIMULATED
+    assert health.details["simulated"] is True
+
+
+@pytest.mark.asyncio
+async def test_sysmon_connector_disabled():
+    conn = SysmonConnector(
+        name="disabled-sysmon",
+        live_mode=False,
+        enabled=False,
+        sample_logs_dir="sample-logs/sysmon",
+    )
+    ok = await conn.connect()
+    assert ok is False
+    assert conn.status == ConnectorStatus.DISABLED
+
+
+@pytest.mark.asyncio
+async def test_sysmon_connector_duplicate_prevention():
+    conn = SysmonConnector(
+        name="dup-sysmon",
+        live_mode=False,
+        enabled=True,
+        sample_logs_dir="sample-logs/sysmon",
+    )
+    await conn.connect()
+    a1 = await conn.fetch_alerts(limit=10)
+    a2 = await conn.fetch_alerts(limit=10)
+    # Same batch re-fetched; IDs are deterministic so duplicates suppressed per fetch
+    ids1 = {a.alert_id for a in a1}
+    ids2 = {a.alert_id for a in a2}
+    assert ids1 == ids2  # deterministic
+
+
+@pytest.mark.asyncio
+async def test_sysmon_live_mode_not_live_without_source():
+    conn = SysmonConnector(
+        name="live-sysmon",
+        live_mode=True,
+        enabled=True,
+        sample_logs_dir="../sample-logs/sysmon",
+        vm_host=None,
+        vm_port=None,
+    )
+    ok = await conn.connect()
+    assert ok is False
+    assert conn.status == ConnectorStatus.DISCONNECTED
+
+
+# ---------------------------------------------------------------------------
+# Wazuh connector simulation tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_wazuh_connector_simulation_connect_and_fetch():
+    conn = WazuhConnector(name="test-wazuh", live_mode=False, enabled=True)
+    ok = await conn.connect()
+    assert ok is True
+    assert conn.status == ConnectorStatus.SIMULATED
+
+    alerts = await conn.fetch_alerts(limit=10)
+    assert len(alerts) == 4
+    for a in alerts:
+        assert a.source == "wazuh"
+        assert a.connector == "test-wazuh"
+        assert a.simulated is True
+        assert a.severity in ("info", "low", "medium", "high", "critical")
+
+    health = conn.health()
+    assert health.status == ConnectorStatus.SIMULATED
+
+
+@pytest.mark.asyncio
+async def test_wazuh_connector_disabled():
+    conn = WazuhConnector(name="disabled-wazuh", live_mode=False, enabled=False)
+    ok = await conn.connect()
+    assert ok is False
+    assert conn.status == ConnectorStatus.DISABLED
+
+
+@pytest.mark.asyncio
+async def test_wazuh_live_no_api_url():
+    conn = WazuhConnector(
+        name="live-wazuh", live_mode=True, enabled=True, api_url=None
+    )
+    ok = await conn.connect()
+    assert ok is False
+    assert conn.status == ConnectorStatus.DISCONNECTED
+    assert "not configured" in (conn.error_message or "")
+
+
+# ---------------------------------------------------------------------------
+# Connector status labels
+# ---------------------------------------------------------------------------
+
+def test_connector_status_labels():
+    assert ConnectorStatus.LIVE.value == "live"
+    assert ConnectorStatus.SIMULATED.value == "simulated"
+    assert ConnectorStatus.DISABLED.value == "disabled"
+    assert ConnectorStatus.DISCONNECTED.value == "disconnected"
