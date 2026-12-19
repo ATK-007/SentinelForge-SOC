@@ -10,13 +10,18 @@ Exposes:
 Versioned REST API v1 is mounted under /api/v1.
 """
 
+import json
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import select
 
 from app.api.v1 import (
     alerts,
     assets,
     audit,
+    auth as auth_router,
     connectors,
     detection_rules,
     events,
@@ -24,14 +29,118 @@ from app.api.v1 import (
     incidents,
     indicators,
     mitre,
+    reports as reports_router,
     roles,
     sla,
     soar,
     users,
 )
-from app.api.v1 import auth as auth_router
-from app.api.v1 import reports as reports_router
 from app.core.config import settings
+from app.core.database import AsyncSessionLocal, engine
+from app.middleware.security import (
+    RequestSizeMiddleware,
+    RateLimitingMiddleware,
+    SecurityHeadersMiddleware,
+    SensitivePathMiddleware,
+)
+from app.models.user import Role
+
+
+# Default roles with their permissions (JSON string).
+DEFAULT_ROLES = [
+    {
+        "name": "SOC Analyst L1",
+        "description": "Tier 1 analyst - triage and initial investigation",
+        "permissions": json.dumps([
+            "events:read", "alerts:read", "alerts:update:own",
+            "incidents:read", "incidents:create", "notes:create",
+            "hunting:read", "intelligence:read",
+        ]),
+    },
+    {
+        "name": "SOC Analyst L2",
+        "description": "Tier 2 analyst - deeper investigation and correlation",
+        "permissions": json.dumps([
+            "events:read", "alerts:read", "alerts:update",
+            "incidents:read", "incidents:update", "incidents:escalate",
+            "notes:create", "notes:update", "evidence:create",
+            "hunting:read", "hunting:create", "intelligence:read",
+            "detection:read",
+        ]),
+    },
+    {
+        "name": "SOC Analyst L3",
+        "description": "Tier 3 analyst - threat hunting and response",
+        "permissions": json.dumps([
+            "events:read", "alerts:read", "alerts:update",
+            "incidents:read", "incidents:update", "incidents:escalate",
+            "incidents:close", "notes:create", "notes:update",
+            "evidence:create", "evidence:update",
+            "hunting:read", "hunting:create", "hunting:execute",
+            "intelligence:read", "detection:read", "detection:update",
+            "soar:read", "soar:execute",
+        ]),
+    },
+    {
+        "name": "SOC Manager",
+        "description": "SOC manager - oversight, SLA, escalation, reporting",
+        "permissions": json.dumps([
+            "events:read", "alerts:read", "alerts:update",
+            "incidents:read", "incidents:update", "incidents:escalate",
+            "incidents:close", "notes:create", "notes:update",
+            "evidence:create", "evidence:update", "evidence:delete",
+            "hunting:read", "hunting:create", "hunting:execute",
+            "intelligence:read", "detection:read", "detection:update",
+            "soar:read", "soar:execute", "soar:approve",
+            "sla:read", "sla:update", "reports:read", "reports:create",
+            "users:read", "connectors:read",
+        ]),
+    },
+    {
+        "name": "Administrator",
+        "description": "Administrator - full system access",
+        "permissions": json.dumps([
+            "events:read", "alerts:read", "alerts:update", "alerts:delete",
+            "incidents:read", "incidents:update", "incidents:escalate",
+            "incidents:close", "incidents:delete",
+            "notes:create", "notes:update", "notes:delete",
+            "evidence:create", "evidence:update", "evidence:delete",
+            "hunting:read", "hunting:create", "hunting:execute", "hunting:delete",
+            "intelligence:read", "intelligence:create", "intelligence:update", "intelligence:delete",
+            "detection:read", "detection:create", "detection:update", "detection:delete",
+            "soar:read", "soar:create", "soar:update", "soar:delete", "soar:execute", "soar:approve",
+            "sla:read", "sla:create", "sla:update", "sla:delete",
+            "reports:read", "reports:create", "reports:delete",
+            "users:read", "users:create", "users:update", "users:delete",
+            "roles:read", "roles:create", "roles:update", "roles:delete",
+            "connectors:read", "connectors:write",
+            "audit:read", "system:admin",
+        ]),
+    },
+    {
+        "name": "Read-only Auditor",
+        "description": "Read-only auditor - audit logs and reports only",
+        "permissions": json.dumps([
+            "events:read", "alerts:read", "incidents:read",
+            "audit:read", "reports:read", "connectors:read",
+        ]),
+    },
+]
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Seed default roles on startup; dispose engine on shutdown."""
+    async with AsyncSessionLocal() as session:
+        for role_data in DEFAULT_ROLES:
+            result = await session.execute(
+                select(Role).where(Role.name == role_data["name"])
+            )
+            if result.scalar_one_or_none() is None:
+                session.add(Role(**role_data))
+        await session.commit()
+    yield
+    await engine.dispose()
 
 
 def create_app() -> FastAPI:
@@ -42,7 +151,20 @@ def create_app() -> FastAPI:
         docs_url="/docs",
         openapi_url="/openapi.json",
         debug=settings.DEBUG,
+        lifespan=lifespan,
     )
+
+    # Security middleware (order matters: outermost runs first)
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(
+        RateLimitingMiddleware,
+        general_limit=100,
+        general_window=60,
+        auth_limit=10,
+        auth_window=60,
+    )
+    app.add_middleware(RequestSizeMiddleware, max_size=10 * 1024 * 1024)
+    app.add_middleware(SensitivePathMiddleware)
 
     app.add_middleware(
         CORSMiddleware,

@@ -10,11 +10,21 @@ from typing import AsyncGenerator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.main import create_app
-from app.core.database import AsyncSessionLocal, engine
+from app.main import create_app, DEFAULT_ROLES
+from app.core.database import AsyncSessionLocal
+from app.models.user import Role
+from app.middleware.security import reset_rate_limit_store
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Reset the in-memory rate-limit store before each test for isolation."""
+    reset_rate_limit_store()
+    yield
+    reset_rate_limit_store()
+
 
 TEST_DATABASE_URL = "postgresql+asyncpg://sentinelforge:sentinelforge@localhost:5432/sentinelforge"
 
@@ -42,3 +52,16 @@ async def client(app) -> AsyncGenerator[AsyncClient, None]:
 async def db_session() -> AsyncGenerator[AsyncSession, None]:
     async with AsyncSessionLocal() as session:
         yield session
+
+
+@pytest.fixture
+async def seed_default_roles(db_session):
+    """Seed the six default RBAC roles (idempotent) for auth tests."""
+    for role_data in DEFAULT_ROLES:
+        result = await db_session.execute(
+            Role.__table__.select().where(Role.name == role_data["name"])  # type: ignore[attr-defined]
+        )
+        if result.scalar_one_or_none() is None:
+            db_session.add(Role(**role_data))
+    await db_session.commit()
+    yield

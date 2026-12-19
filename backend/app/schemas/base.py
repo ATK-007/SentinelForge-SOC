@@ -73,6 +73,7 @@ class Token(BaseSchema):
 
 class TokenData(BaseSchema):
     user_id: Optional[UUID] = None
+    refresh_token: Optional[str] = None
 
 
 class LoginRequest(BaseSchema):

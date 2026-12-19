@@ -23,6 +23,7 @@ from app.models.report import Report  # noqa: F401
 from app.models.sla import Escalation, SlaPolicy  # noqa: F401
 from app.models.soar import ApprovalRequest, SoarExecution, SoarPlaybook  # noqa: F401
 from app.models.user import Role, User  # noqa: F401
+from app.models.user_session import UserSession  # noqa: F401
 
 __all__ = [
     "Base",
@@ -52,4 +53,5 @@ __all__ = [
     "AuditLog",
     "Report",
     "ConnectorHealth",
+    "UserSession",
 ]

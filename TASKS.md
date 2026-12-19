@@ -18,7 +18,8 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 ## Phase 2 — Core application development (Steps 4–6)
 - [x] Step 4 — Configure the development environment
 - [x] Step 5 — Build the backend and database
-- [ ] Step 6 — Implement enterprise authentication and security
+- [x] Step 6 — Implement enterprise authentication and security
+- [ ] Step 7 — Build a realistic SOC simulation environment
 
 ## Phase 3 — Security monitoring and data ingestion (Steps 7–11)
 - [ ] Step 7 — Build a realistic SOC simulation environment
@@ -77,4 +78,4 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 
 ---
 
-Progress: 5 / 43 steps complete (11.6%)
+Progress: 6 / 43 steps complete (14.0%)

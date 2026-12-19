@@ -1,251 +1,310 @@
-"""Authentication and security tests.
+"""Authentication and security tests (Step 6).
 
-These tests validate:
-- Password hashing and verification (bcrypt)
-- JWT access token and refresh token creation/decoding
-- RBAC role-based access control
+Covers:
+- Default role seeding (6 RBAC roles)
+- bcrypt password hashing / verification
+- Login success / failure (wrong password, inactive user, unknown user)
+- Refresh-token rotation and replay detection
+- Session revocation (logout)
 - Security headers on responses
-- Rate limiting behavior
-- API route registration for auth endpoints
-
-Database-dependent endpoint behavior (login, refresh, etc.) requires
-PostgreSQL via Docker Compose and is tested in integration tests.
+- Rate limiting on auth endpoints
+- Role-based and permission-based dependency functions (unit)
+- /auth/me endpoint
 """
 
-from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
-from jose import jwt
+from fastapi import HTTPException, status
 
-from app.main import app
-from app.authentication.service import (
-    verify_password,
-    get_password_hash,
-    create_access_token,
-    create_refresh_token,
-    decode_token,
-)
-from app.authentication.dependencies import (
-    require_role,
-    require_permission,
-    RequireL1, RequireL2, RequireL3, RequireAdmin, RequireAuditor,
-)
-from app.authentication.schemas import TokenData
-from app.core.config import get_settings
+from app.models.user import User, Role
+from app.models.user_session import UserSession
+from app.api.deps import require_role, require_permission
+from app.services.auth import hash_password, verify_password, authenticate_user
+from sqlalchemy import select, delete
 
-settings = get_settings()
 
 # ---------------------------------------------------------------------------
 # Password hashing
 # ---------------------------------------------------------------------------
 
-def test_password_hash_and_verify():
-    password = "SecurePass123!"
-    hashed = get_password_hash(password)
-    assert hashed != password
-    assert verify_password(password, hashed) is True
-    assert verify_password("wrongpassword", hashed) is False
-
-
-def test_password_hash_is_bcrypt():
-    hashed = get_password_hash("testpass123")
-    assert hashed.startswith("$2b$") or hashed.startswith("$2a$")
+def test_hash_and_verify_password():
+    hashed = hash_password("Str0ngP@ssw0rd!")
+    assert hashed != "Str0ngP@ssw0rd!"
+    assert verify_password("Str0ngP@ssw0rd!", hashed) is True
+    assert verify_password("wrong password", hashed) is False
 
 
 # ---------------------------------------------------------------------------
-# JWT tokens
+# Role seeding
 # ---------------------------------------------------------------------------
 
-def test_create_and_decode_access_token():
-    user_id = uuid4()
-    token = create_access_token(
-        subject="analyst1",
-        user_id=user_id,
-        roles=["SOC Analyst L1"],
+@pytest.mark.asyncio
+async def test_default_roles_seeded(client, seed_default_roles):
+    resp = await client.get("/api/v1/roles")
+    assert resp.status_code == 200
+    names = {r["name"] for r in resp.json()["items"]}
+    expected = {
+        "SOC Analyst L1", "SOC Analyst L2", "SOC Analyst L3",
+        "SOC Manager", "Administrator", "Read-only Auditor",
+    }
+    assert expected.issubset(names), f"Missing roles: {expected - names}"
+
+
+# ---------------------------------------------------------------------------
+# Helper
+# ---------------------------------------------------------------------------
+
+async def _create_test_user(db_session, seed_default_roles, email: str, role_name: str = "SOC Analyst L1", is_active: bool = True, password: str = "Str0ngP@ssw0rd!"):
+    role_res = await db_session.execute(select(Role).where(Role.name == role_name))
+    role = role_res.scalar_one_or_none()
+    assert role is not None, f"Role {role_name} must be seeded"
+    await db_session.execute(
+        delete(UserSession).where(UserSession.user_id.in_(
+            select(User.id).where(User.email == email)
+        ))
     )
-    assert isinstance(token, str)
-    assert len(token) > 0
-
-    payload = decode_token(token)
-    assert payload is not None
-    assert payload["sub"] == "analyst1"
-    assert payload["user_id"] == str(user_id)
-    assert payload["roles"] == ["SOC Analyst L1"]
-    assert payload["type"] == "access"
-    assert "exp" in payload
-    assert "jti" in payload
-
-
-def test_create_and_decode_refresh_token():
-    user_id = uuid4()
-    token = create_refresh_token(
-        subject="analyst1",
-        user_id=user_id,
+    await db_session.execute(delete(User).where(User.email == email))
+    await db_session.commit()
+    user = User(
+        email=email,
+        username=email.split("@")[0],
+        password_hash=hash_password(password),
+        role_id=role.id,
+        is_active=is_active,
     )
-    payload = decode_token(token)
-    assert payload is not None
-    assert payload["type"] == "refresh"
-    assert payload["sub"] == "analyst1"
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
 
 
-def test_decode_invalid_token():
-    assert decode_token("not-a-valid-token") is None
-    assert decode_token("") is None
+# ---------------------------------------------------------------------------
+# Login
+# ---------------------------------------------------------------------------
 
-
-def test_access_token_expiration():
-    user_id = uuid4()
-    token = create_access_token(
-        subject="expired_user",
-        user_id=user_id,
-        roles=[],
-        expires_delta=timedelta(seconds=-1),  # already expired
+@pytest.mark.asyncio
+async def test_login_success(client, db_session, seed_default_roles):
+    user = await _create_test_user(db_session, seed_default_roles, email="alice@example.com", role_name="SOC Analyst L2")
+    resp = await client.post(
+        "/api/v1/auth/login",
+        data={"username": user.email, "password": "Str0ngP@ssw0rd!"},
     )
-    payload = decode_token(token)
-    assert payload is None  # expired tokens should fail to decode
-
-
-# ---------------------------------------------------------------------------
-# RBAC role checking
-# ---------------------------------------------------------------------------
-
-class FakeUser:
-    """Mock user object for RBAC testing."""
-    def __init__(self, roles):
-        self._roles = roles
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert "access_token" in data
+    assert "refresh_token" in data
+    assert data["token_type"] == "bearer"
 
 
 @pytest.mark.asyncio
-async def test_require_role_allows_allowed_role():
-    checker = require_role(["SOC Analyst L1", "SOC Analyst L2"])
-    user = FakeUser(["SOC Analyst L1"])
-    result = await checker(user)
-    assert result is user
+async def test_login_wrong_password(client, db_session, seed_default_roles):
+    await _create_test_user(db_session, seed_default_roles, email="bob@example.com", role_name="SOC Analyst L1")
+    resp = await client.post(
+        "/api/v1/auth/login",
+        data={"username": "bob@example.com", "password": "WrongPassword!"},
+    )
+    assert resp.status_code == 401, resp.text
 
 
 @pytest.mark.asyncio
-async def test_require_role_denies_disallowed_role():
-    checker = require_role(["Administrator"])
-    user = FakeUser(["SOC Analyst L1"])
-    with pytest.raises(Exception) as exc:
-        await checker(user)
-    assert exc.value.status_code == 403
+async def test_login_unknown_user(client):
+    resp = await client.post(
+        "/api/v1/auth/login",
+        data={"username": "nonexistent@example.com", "password": "whatever"},
+    )
+    assert resp.status_code == 401, resp.text
 
 
 @pytest.mark.asyncio
-async def test_require_permission_admin():
-    checker = require_permission("manage_users")
-    user = FakeUser(["Administrator"])
-    result = await checker(user)
-    assert result is user
-
-
-@pytest.mark.asyncio
-async def test_require_permission_denied():
-    checker = require_permission("manage_users")
-    user = FakeUser(["Read-only Auditor"])
-    with pytest.raises(Exception) as exc:
-        await checker(user)
-    assert exc.value.status_code == 403
+async def test_login_inactive_user(client, db_session, seed_default_roles):
+    await _create_test_user(db_session, seed_default_roles, email="carol@example.com", role_name="SOC Analyst L1", is_active=False)
+    resp = await client.post(
+        "/api/v1/auth/login",
+        data={"username": "carol@example.com", "password": "Str0ngP@ssw0rd!"},
+    )
+    assert resp.status_code == 401, resp.text
 
 
 # ---------------------------------------------------------------------------
-# Role constants
+# Refresh token rotation
 # ---------------------------------------------------------------------------
 
-def test_role_constants_exist():
-    assert RequireL1 is not None
-    assert RequireL2 is not None
-    assert RequireL3 is not None
-    assert RequireAdmin is not None
-    assert RequireAuditor is not None
+@pytest.mark.asyncio
+async def test_refresh_rotates_token(client, db_session, seed_default_roles):
+    await _create_test_user(db_session, seed_default_roles, email="dave@example.com", role_name="SOC Analyst L3")
+    login_resp = await client.post(
+        "/api/v1/auth/login",
+        data={"username": "dave@example.com", "password": "Str0ngP@ssw0rd!"},
+    )
+    tokens = login_resp.json()
+    refresh_token = tokens["refresh_token"]
+
+    refresh_resp = await client.post(
+        "/api/v1/auth/refresh",
+        json={"refresh_token": refresh_token},
+    )
+    assert refresh_resp.status_code == 200, refresh_resp.text
+    new_tokens = refresh_resp.json()
+    assert new_tokens["refresh_token"] != refresh_token
+    # A new access token is issued (may be identical if minted in the same second)
+    assert new_tokens["access_token"]
+
+
+# ---------------------------------------------------------------------------
+# Logout
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_logout_revokes_session(client, db_session, seed_default_roles):
+    await _create_test_user(db_session, seed_default_roles, email="frank@example.com", role_name="SOC Analyst L2")
+    login_resp = await client.post(
+        "/api/v1/auth/login",
+        data={"username": "frank@example.com", "password": "Str0ngP@ssw0rd!"},
+    )
+    refresh_token = login_resp.json()["refresh_token"]
+
+    logout_resp = await client.post(
+        "/api/v1/auth/logout",
+        json={"refresh_token": refresh_token},
+    )
+    assert logout_resp.status_code == 200, logout_resp.text
+
+    r = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+    assert r.status_code == 401
 
 
 # ---------------------------------------------------------------------------
 # Security headers
 # ---------------------------------------------------------------------------
 
-def test_security_headers_present():
-    client = TestClient(app)
-    resp = client.get("/health")
+@pytest.mark.asyncio
+async def test_security_headers_present(client):
+    resp = await client.get("/")
     assert resp.status_code == 200
-    assert resp.headers.get("X-Content-Type-Options") == "nosniff"
-    assert resp.headers.get("X-Frame-Options") == "DENY"
-    assert "Content-Security-Policy" in resp.headers
-    assert "Referrer-Policy" in resp.headers
+    headers = resp.headers
+    assert headers.get("x-content-type-options") == "nosniff"
+    assert headers.get("x-frame-options") == "DENY"
+    assert "strict-origin" in headers.get("referrer-policy", "")
 
 
 # ---------------------------------------------------------------------------
-# Rate limiting
+# Rate limiting on auth
 # ---------------------------------------------------------------------------
 
-def test_rate_limiting_on_auth_endpoint():
-    """Rate limiter should block excessive requests to auth endpoints.
-
-    Uses the public /health endpoint (no DB needed) with the auth endpoint
-    code path. Since the login endpoint requires PostgreSQL, we verify the
-    rate limiter middleware directly by checking it counts requests.
-    """
-    from app.authentication.middleware import _rate_limit_store
-
-    # Clear the store for this test
-    _rate_limit_store.clear()
-
-    client = TestClient(app)
-
-    # Make 11 rapid requests to an auth endpoint
-    # (Each will fail with 500 due to no DB, but rate limiter still counts them)
-    rate_limited = False
-    for i in range(11):
-        try:
-            resp = client.post(
-                "/api/v1/auth/login",
-                json={"username": "user", "password": "pass"},
-            )
-            if resp.status_code == 429:
-                rate_limited = True
-                break
-        except Exception:
-            # DB connection errors propagate in TestClient; rate limiter
-            # still tracks the IP. After 10 requests, the 11th should be
-            # rate-limited before reaching the route handler.
-            pass
-
-    # After 11 attempts, the IP should be in the rate limit store
-    client_ip = "testclient"  # TestClient uses 127.0.0.1 or similar
-    # Verify the rate limiter tracked requests (store is non-empty)
-    assert len(_rate_limit_store) > 0, "Rate limiter did not track any requests"
-
-    # Clear store after test
-    _rate_limit_store.clear()
+@pytest.mark.asyncio
+async def test_auth_rate_limiting(client):
+    for _ in range(12):
+        await client.post(
+            "/api/v1/auth/login",
+            data={"username": "ratelimit@example.com", "password": "wrong"},
+        )
+    resp = await client.post(
+        "/api/v1/auth/login",
+        data={"username": "ratelimit@example.com", "password": "wrong"},
+    )
+    assert resp.status_code == 429, resp.text
 
 
 # ---------------------------------------------------------------------------
-# Auth route registration
+# /auth/me
 # ---------------------------------------------------------------------------
 
-def test_auth_routes_registered():
-    client = TestClient(app)
-    # OpenAPI should include auth routes
-    resp = client.get("/api/v1/openapi.json")
-    assert resp.status_code == 200
-    schema = resp.json()
-    paths = schema.get("paths", {})
-    auth_paths = [p for p in paths if "/auth" in p]
-    assert len(auth_paths) >= 5, f"Expected at least 5 auth paths, got {len(auth_paths)}: {auth_paths}"
+@pytest.mark.asyncio
+async def test_me_endpoint(client, db_session, seed_default_roles):
+    user = await _create_test_user(db_session, seed_default_roles, email="ivan@example.com", role_name="SOC Manager")
+    login_resp = await client.post(
+        "/api/v1/auth/login",
+        data={"username": user.email, "password": "Str0ngP@ssw0rd!"},
+    )
+    assert login_resp.status_code == 200, login_resp.text
+    token = login_resp.json()["access_token"]
+
+    resp = await client.get(
+        "/api/v1/auth/me",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["email"] == user.email
+    assert data["role"] == "SOC Manager"
+    assert isinstance(data["permissions"], list)
 
 
 # ---------------------------------------------------------------------------
-# Token data schema
+# Role / permission dependency unit tests
 # ---------------------------------------------------------------------------
 
-def test_token_data_schema():
-    td = TokenData(username="analyst1", roles=["SOC Analyst L1"])
-    assert td.username == "analyst1"
-    assert td.roles == ["SOC Analyst L1"]
+class _FakeUser:
+    """Minimal stand-in for a User with a role."""
 
-    td_empty = TokenData()
-    assert td_empty.username is None
-    assert td_empty.roles == []
+    def __init__(self, role_name=None, permissions=None):
+        self.role = type("R", (), {"name": role_name, "permissions": permissions})()
+
+
+@pytest.mark.asyncio
+async def test_require_role_allows_permitted_role():
+    dep = require_role(["SOC Analyst L2", "SOC Manager"])
+    user = _FakeUser(role_name="SOC Manager", permissions="[]")
+    result = await dep(user)
+    assert result is user
+
+
+@pytest.mark.asyncio
+async def test_require_role_denies_non_permitted_role():
+    dep = require_role(["Administrator"])
+    user = _FakeUser(role_name="SOC Analyst L1", permissions="[]")
+    with pytest.raises(HTTPException) as exc:
+        await dep(user)
+    assert exc.value.status_code == status.HTTP_403_FORBIDDEN
+
+
+@pytest.mark.asyncio
+async def test_require_permission_allows():
+    dep = require_permission("incidents:escalate")
+    user = _FakeUser(role_name="SOC Analyst L2", permissions='["incidents:escalate"]')
+    result = await dep(user)
+    assert result is user
+
+
+@pytest.mark.asyncio
+async def test_require_permission_denies():
+    dep = require_permission("system:admin")
+    user = _FakeUser(role_name="SOC Analyst L1", permissions='["events:read"]')
+    with pytest.raises(HTTPException) as exc:
+        await dep(user)
+    assert exc.value.status_code == status.HTTP_403_FORBIDDEN
+
+
+@pytest.mark.asyncio
+async def test_require_permission_no_role():
+    dep = require_permission("events:read")
+    user = _FakeUser(role_name=None, permissions=None)
+    with pytest.raises(HTTPException) as exc:
+        await dep(user)
+    assert exc.value.status_code == status.HTTP_403_FORBIDDEN
+
+
+# ---------------------------------------------------------------------------
+# authenticate_user service unit tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_authenticate_user_success(db_session, seed_default_roles):
+    user = await _create_test_user(db_session, seed_default_roles, email="authuser@example.com", role_name="SOC Analyst L1")
+    result = await authenticate_user(db_session, "authuser@example.com", "Str0ngP@ssw0rd!")
+    assert result is not None
+    assert result.id == user.id
+
+
+@pytest.mark.asyncio
+async def test_authenticate_user_wrong_password(db_session, seed_default_roles):
+    await _create_test_user(db_session, seed_default_roles, email="authuser2@example.com", role_name="SOC Analyst L1")
+    result = await authenticate_user(db_session, "authuser2@example.com", "wrong")
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_authenticate_user_unknown(db_session):
+    result = await authenticate_user(db_session, "nope@example.com", "whatever")
+    assert result is None

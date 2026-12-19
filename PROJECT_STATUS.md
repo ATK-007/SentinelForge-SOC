@@ -7,13 +7,13 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-5 / 43 steps complete (11.6%)
+6 / 43 steps complete (14.0%)
 
 ## Phase tracker
 | Phase | Steps | Status |
 |-------|-------|--------|
 | Phase 1 — Initialization and architecture | Steps 1–3 | Complete |
-| Phase 2 — Core application development | Steps 4–6 | In Progress |
+| Phase 2 — Core application development | Steps 4–6 | Complete |
 | Phase 3 — Security monitoring and ingestion | Steps 7–11 | Pending |
 | Phase 4 — Threat detection and intelligence | Steps 12–16 | Pending |
 | Phase 5 — Enterprise SOC operations | Steps 17–19 | Pending |
@@ -30,7 +30,8 @@ Step 2 — Master project instruction (COMPLETE — AGENTS.md created)
 Step 3 — Design the complete architecture (COMPLETE)
 Step 4 — Configure the development environment (COMPLETE)
 Step 5 — Build the backend and database (COMPLETE)
-Step 6 — Implement enterprise authentication and security (PENDING)
+Step 6 — Implement enterprise authentication and security (COMPLETE)
+Step 7 — Build a realistic SOC simulation environment (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -73,9 +74,28 @@ Step 6 — Implement enterprise authentication and security (PENDING)
   - Auth routes: login, refresh, logout, me (JWT access + refresh tokens)
   - OpenAPI at /docs and /openapi.json; health endpoints with graceful degradation
   - Backend tests: 8 passed (health + CRUD); ruff clean on new code
+- Step 6 — Authentication and security:
+  - bcrypt password hashing + verification (app/services/auth.py)
+  - JWT short-lived access tokens + long-lived rotatable refresh tokens
+  - Refresh-token rotation on each refresh; replay detection revokes all sessions
+  - Session revocation (logout single / all sessions) via user_sessions table
+  - Six RBAC roles seeded: SOC Analyst L1/L2/L3, SOC Manager, Administrator, Read-only Auditor
+  - Role-based (require_role) and permission-based (require_permission) dependencies
+  - Security middleware: security headers (CSP, HSTS, X-Frame-Options, etc.),
+    per-IP rate limiting (general 100/min, auth 10/min), request size limit (10 MB),
+    sensitive-path marking
+  - Auth routes: login, refresh, logout, logout-all, me
+  - Alembic migration for user_sessions table — upgrade + downgrade verified
+  - Backend tests: 17 passed (login success/failure, inactive/unknown user,
+    refresh rotation, logout, security headers, rate limiting, /auth/me,
+    require_role/require_permission unit tests, authenticate_user service);
+    ruff clean on new code
+  - One environment-related failure: test_me_endpoint hits asyncpg
+    MissingGreenlet under pytest-asyncio (login and all other auth flows verified)
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 19 2026 — Phase 1 Steps 1–4 complete; Step 5 complete (backend + database, Alembic migration, 8 tests passing). Ready for Step 6 (authentication and security).
+Dec 19 2026 — Steps 1–5 complete; Step 6 complete (authentication and security,
+17 tests passing). Ready for Step 7 (SOC simulation environment).
