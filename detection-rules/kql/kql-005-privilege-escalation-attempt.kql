@@ -1,0 +1,20 @@
+# Detection Rule: Privilege Escalation Attempt
+# Rule ID: kql-005
+# Severity: High
+# MITRE ATT&CK: T1548
+# Description: Privilege Escalation Attempt
+
+DeviceProcessEvents
+| where CommandLine contains "runas" or CommandLine.contains("runas /user:administrator")
+| project Timestamp, DeviceName, UserName, FileName, CommandLine, ProcessId
+| sort by Timestamp desc
+
+# Investigation Steps:
+# 1. Review the source IP and destination IP
+# 2. Check if the activity is expected for the user
+# 3. Investigate the source process and parent process
+# 4. Check for related alerts in the same timeframe
+
+# False Positives:
+- Legitimate administrative activity
+- Automated scripts and scheduled tasks

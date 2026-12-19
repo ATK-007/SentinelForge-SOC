@@ -1,0 +1,35 @@
+title: Unauthorized Remote Desktop Connection
+id: DR-009
+status: production
+description: Detects RDP connections to internal endpoints from external sources
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1021.001/
+tags:
+  - attack.T1021.001
+  - detection
+  - network
+logsource:
+  category: network
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate remote administration
+level: high
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1021.001
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

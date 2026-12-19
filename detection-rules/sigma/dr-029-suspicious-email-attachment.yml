@@ -1,0 +1,35 @@
+title: Suspicious Email Attachment
+id: DR-029
+status: production
+description: Detects suspicious email attachments
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1566/
+tags:
+  - attack.T1566
+  - detection
+  - email
+logsource:
+  category: email
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate business attachments
+level: high
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1566
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

@@ -1,0 +1,21 @@
+# Detection Rule: Authentication Brute Force
+# Rule ID: kql-004
+# Severity: High
+# MITRE ATT&CK: T1110
+# Description: Authentication Brute Force
+
+SecurityEvent
+| where EventID == 4625
+| summarize count() by SourceIP, AccountName
+| where count_ > 10
+| project SourceIP, AccountName, count_
+
+# Investigation Steps:
+# 1. Review the source IP and destination IP
+# 2. Check if the activity is expected for the user
+# 3. Investigate the source process and parent process
+# 4. Check for related alerts in the same timeframe
+
+# False Positives:
+- Legitimate administrative activity
+- Automated scripts and scheduled tasks

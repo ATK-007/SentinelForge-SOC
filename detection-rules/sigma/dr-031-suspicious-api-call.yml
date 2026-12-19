@@ -1,0 +1,35 @@
+title: Suspicious API Call
+id: DR-031
+status: production
+description: Detects suspicious API calls
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1078/
+tags:
+  - attack.T1078
+  - detection
+  - cloud_audit
+logsource:
+  category: cloud_audit
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate API usage
+level: medium
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1078
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

@@ -1,0 +1,51 @@
+title: Suspicious Network Connection to Suspicious Port
+id: DR-008
+status: production
+description: Detects network connections to suspicious ports commonly used for malware C2
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1071/
+tags:
+  - attack.t1071
+  - command.and.control
+  - network
+  - firewall
+logsource:
+  category: network_connection
+  product: windows
+detection:
+  selection:
+    DestinationPort:
+      - 4444
+      - 3389
+      - 5900
+      - 22
+      - 23
+      - 445
+      - 135
+      - 139
+      - 5938
+      - 135
+  condition: selection
+falsepositives:
+  - Legitimate administrative remote desktop access
+  - Legitimate file sharing
+level: medium
+fields:
+  - SourceAddress
+  - DestinationAddress
+  - DestinationPort
+  - Protocol
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [3]
+tags:
+  - attack.t1071
+  - command.and.control
+response_actions:
+  - block_destination_ip
+  - isolate_endpoint
+  - block_destination_ip

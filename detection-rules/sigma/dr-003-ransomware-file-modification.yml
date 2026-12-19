@@ -1,0 +1,60 @@
+title: Ransomware File Modification Pattern
+id: DR-003
+status: production
+description: Detects potential ransomware file modification patterns with ransomware extensions
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1486/
+tags:
+  - attack.t1486
+  - impact
+  - ransomware
+  - file
+logsource:
+  category: file_event
+  product: windows
+detection:
+  selection:
+    TargetFilename|endswith:
+      - '.locked'
+      - '.encrypted'
+      - '.crypt'
+      - '.crypto'
+      - '.ransom'
+      - '.wcry'
+      - '.wncry'
+      - '.wncry'
+      - '.locky'
+      - '.zepto'
+      - '.locky'
+      - '.cerber'
+      - '.locky'
+    TargetFilename|contains:
+      - 'READ_ME'
+      - 'DECRYPT'
+      - 'RESTORE'
+      - 'HOW_TO_DECRYPT'
+      - 'HOW_TO_RECOVER'
+  condition: selection
+falsepositives:
+  - Legitimate file encryption software
+  - Backup software with encryption
+level: critical
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+  - TargetFilename
+  - FileSize
+minimization:
+  - field: EventID
+    values: [11]
+tags:
+  - attack.t1486
+  - impact
+response_actions:
+  - isolate_endpoint
+  - isolate_network
+  - collect_forensics

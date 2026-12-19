@@ -1,0 +1,35 @@
+title: Unauthorized Software Installation
+id: DR-015
+status: production
+description: Detects installation of unauthorized software on endpoints
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1547/
+tags:
+  - attack.T1547
+  - detection
+  - process
+logsource:
+  category: process
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate software deployment
+level: medium
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1547
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

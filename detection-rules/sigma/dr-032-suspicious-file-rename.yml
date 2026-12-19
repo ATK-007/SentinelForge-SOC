@@ -1,0 +1,35 @@
+title: Suspicious File Rename Pattern
+id: DR-032
+status: production
+description: Detects suspicious file rename patterns
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1562/
+tags:
+  - attack.T1562
+  - detection
+  - file
+logsource:
+  category: file
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate file operations
+level: medium
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1562
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

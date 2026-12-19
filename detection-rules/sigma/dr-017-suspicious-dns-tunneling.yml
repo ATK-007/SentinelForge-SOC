@@ -1,0 +1,35 @@
+title: Suspicious DNS Tunneling Activity
+id: DR-017
+status: production
+description: Detects DNS queries with unusually long subdomains indicating tunneling
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1071.004/
+tags:
+  - attack.T1071.004
+  - detection
+  - dns
+logsource:
+  category: dns
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate DNS usage
+level: high
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1071.004
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

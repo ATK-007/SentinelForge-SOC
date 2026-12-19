@@ -1,0 +1,55 @@
+title: Suspicious PowerShell Execution
+id: DR-001
+status: production
+description: Detects suspicious PowerShell execution including encoded commands, execution bypass, and download cradles
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1059/001/
+tags:
+  - attack.t1059.001
+  - attack.execution
+  - powershell
+  - endpoint
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith: '\powershell.exe'
+    CommandLine|contains:
+      - '-EncodedCommand'
+      - '-enc'
+      - '-ExecutionPolicy Bypass'
+      - '-ExecutionPolicy Unrestricted'
+      - '-NoExit'
+      - '-WindowStyle Hidden'
+      - '-noh'
+      - 'IEX('
+      - 'Invoke-Expression'
+      - 'DownloadString'
+      - 'Invoke-WebRequest'
+      - 'Invoke-RestMethod'
+      - 'Net.WebClient'
+  condition: selection
+falsepositives:
+  - Legitimate administrative PowerShell usage
+  - Automated deployment scripts
+level: high
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+  - ParentProcessId
+  - CommandLine
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.t1059.001
+  - attack.execution
+response_actions:
+  - isolate_endpoint
+  - collect_memory_dump
+  - isolate_network

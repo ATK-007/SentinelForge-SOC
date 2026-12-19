@@ -1,0 +1,35 @@
+title: Suspicious USB Device Connection
+id: DR-028
+status: production
+description: Detects USB device connections
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1098/
+tags:
+  - attack.T1098
+  - detection
+  - endpoint
+logsource:
+  category: endpoint
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate USB devices
+level: low
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1098
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

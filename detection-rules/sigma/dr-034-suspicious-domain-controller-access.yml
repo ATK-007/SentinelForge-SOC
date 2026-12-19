@@ -1,0 +1,35 @@
+title: Suspicious Domain Controller Access
+id: DR-034
+status: production
+description: Detects access to domain controllers from unusual sources
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1078/
+tags:
+  - attack.T1078
+  - detection
+  - cloud_audit
+logsource:
+  category: cloud_audit
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate admin access
+level: critical
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1078
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

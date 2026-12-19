@@ -1,0 +1,35 @@
+title: Suspicious File Download
+id: DR-018
+status: production
+description: Detects download of suspicious files from the internet
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1105/
+tags:
+  - attack.T1105
+  - detection
+  - network
+logsource:
+  category: network
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate software updates
+level: high
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1105
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

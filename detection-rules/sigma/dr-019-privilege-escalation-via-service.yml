@@ -1,0 +1,35 @@
+title: Privilege Escalation via Service Modification
+id: DR-019
+status: production
+description: Detects modification of Windows services for privilege escalation
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1543/
+tags:
+  - attack.T1543
+  - detection
+  - process
+logsource:
+  category: process
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate service installation
+level: high
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1543
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

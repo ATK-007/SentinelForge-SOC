@@ -1,0 +1,48 @@
+title: Unauthorized Application Installation
+id: DR-004
+status: production
+description: Detects installation of unauthorized applications on endpoints
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1547/
+tags:
+  - attack.t1547
+  - persistence
+  - unauthorized-application
+  - endpoint
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    Image|endswith:
+      - '\\msiexec.exe'
+      - '\\setup.exe'
+      - '\\setup.bin'
+    CommandLine|contains:
+      - '/quiet'
+      - '/qn'
+      - '/silent'
+      - '/norestart'
+  condition: selection
+falsepositives:
+  - Legitimate IT deployment of authorized software
+  - Windows updates
+level: medium
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+  - ParentProcessId
+  - CommandLine
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.t1547
+  - persistence
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

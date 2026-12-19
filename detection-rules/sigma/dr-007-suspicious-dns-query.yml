@@ -1,0 +1,54 @@
+title: Suspicious DNS Query to Suspicious Domain
+id: DR-007
+status: production
+description: Detects DNS queries to suspicious domains associated with malware or phishing
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1071/
+tags:
+  - attack.t1071
+  - command.and.control
+  - dns
+  - network
+logsource:
+  category: dns_query
+  product: windows
+detection:
+  selection:
+    QueryName|contains:
+      - '.biz'
+      - '.xyz'
+      - '.top'
+      - '.click'
+      - '.work'
+      - '.country'
+      - '.im'
+      - '.cm'
+    QueryName|endswith:
+      - '.ru'
+      - '.cn'
+      - '.su'
+      - '.cn'
+  condition: selection
+falsepositives:
+  - Legitimate business communication with international domains
+  - Legitimate use of alternative TLDs
+level: medium
+fields:
+  - ComputerName
+  - User
+  - QueryName
+  - QueryType
+  - ResponseCode
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.t1071
+  - command.and.control
+response_actions:
+  - block_domain
+  - isolate_endpoint
+  - block_domain

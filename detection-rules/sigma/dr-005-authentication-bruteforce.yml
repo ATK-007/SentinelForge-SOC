@@ -1,0 +1,42 @@
+title: Authentication Brute Force Attempt
+id: DR-005
+status: production
+description: Detects multiple failed authentication attempts from a single source
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1110/
+tags:
+  - attack.t1110
+  - credential.access
+  - bruteforce
+  - authentication
+logsource:
+  category: authentication
+  product: windows
+detection:
+  selection:
+    EventID: 4625
+  condition: selection
+timeframe: 5m
+threshold: 10
+falsepositives:
+  - Users with forgotten passwords
+  - Automated service accounts with expired passwords
+level: high
+fields:
+  - ComputerName
+  - User
+  - SourceNetworkAddress
+  - LogonTime
+minimization:
+  - field: EventID
+    values: [4625]
+tags:
+  - attack.t1110
+  - credential.access
+response_actions:
+  - block_source_ip
+  - lock_account
+  - alert_admin

@@ -1,0 +1,48 @@
+title: Privilege Escalation Attempt
+id: DR-006
+status: production
+description: Detects potential privilege escalation attempts via token manipulation or service modification
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1548/
+tags:
+  - attack.t1548
+  - privilege.escalation
+  - endpoint
+logsource:
+  category: process_creation
+  product: windows
+detection:
+  selection:
+    CommandLine|contains:
+      - 'runas'
+      - 'runas /user:administrator'
+      - 'runas /user:domain\\administrator'
+      - 'elevate'
+      - 'runas /netonly'
+    ParentImage|endswith:
+      - '\\explorer.exe'
+      - '\\cmd.exe'
+      - '\\powershell.exe'
+  condition: selection
+falsepositives:
+  - Legitimate administrative tasks
+  - Legitimate software installations
+level: high
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+  - ParentProcessId
+  - CommandLine
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.t1548
+  - privilege.escalation
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

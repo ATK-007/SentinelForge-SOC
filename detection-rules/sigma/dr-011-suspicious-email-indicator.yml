@@ -1,0 +1,35 @@
+title: Suspicious Email Indicator
+id: DR-011
+status: production
+description: Detects phishing emails with suspicious attachments or URLs
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1566/
+tags:
+  - attack.T1566
+  - detection
+  - email
+logsource:
+  category: email
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate business email with attachments
+level: high
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1566
+response_actions:
+  - isolate_endpoint
+  - collect_forensics

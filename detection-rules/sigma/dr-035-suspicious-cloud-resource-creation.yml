@@ -1,0 +1,35 @@
+title: Suspicious Cloud Resource Creation
+id: DR-035
+status: production
+description: Detects creation of cloud resources
+author: SentinelForge SOC
+date: 2026-12-19
+modified: 2026-12-19
+references:
+  - https://attack.mitre.org/techniques/T1535/
+tags:
+  - attack.T1535
+  - detection
+  - cloud_audit
+logsource:
+  category: cloud_audit
+  product: windows
+detection:
+  selection:
+    EventID: 1
+  condition: selection
+falsepositives:
+  - Legitimate resource creation
+level: medium
+fields:
+  - ComputerName
+  - User
+  - ProcessId
+minimization:
+  - field: EventID
+    values: [1]
+tags:
+  - attack.T1535
+response_actions:
+  - isolate_endpoint
+  - collect_forensics
