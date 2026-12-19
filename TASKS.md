@@ -40,7 +40,7 @@ Project: SentinelForge — Enterprise SOC & AI-Powered Threat Defense Platform
 - [x] Step 19 — Build the threat hunting workspace
 
 ## Phase 6 — SOAR and artificial intelligence (Steps 20–21)
-- [ ] Step 20 — Build automated SOAR playbooks
+- [x] Step 20 — Build automated SOAR playbooks
 - [ ] Step 21 — Build the AI-powered SOC copilot
 
 ## Phase 7 — Premium frontend and dashboards (Steps 22–24)
