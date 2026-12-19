@@ -1,135 +1,141 @@
-"""API router factory for generating standard CRUD routers.
+"""Generic router factory for standard CRUD endpoints.
 
-Each entity gets a router with:
-- GET /{entity}      — list with pagination, filtering, sorting, search
-- GET /{entity}/{id} — get by id
-- POST /{entity}     — create
-- PATCH /{entity}/{id} — update
-- DELETE /{entity}/{id} — delete
+Generates:
+- GET    /{prefix}        - list (paginated, filterable, sortable, searchable)
+- GET    /{prefix}/{id}   - get one
+- POST   /{prefix}        - create
+- PATCH  /{prefix}/{id}   - update
+- DELETE /{prefix}/{id}   - delete
 """
 
-from typing import Any, Callable, List, Optional, Type
-from uuid import UUID
+from typing import Callable, List, Optional, Type
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db
-from app.services.crud import CRUDBase, PaginationParams, SortParams
-from app.schemas import (
-    APIResponse, PaginationParams as PaginationParamsSchema,
-    SortParams as SortParamsSchema,
-)
+from app.api.deps import get_db_session
+from app.crud.base import CRUDBase
 
 
-def make_crud_router(
+def create_crud_router(
     *,
     prefix: str,
     tags: List[str],
+    model_name: str,
     crud: CRUDBase,
-    create_schema: Type,
-    update_schema: Type,
-    response_schema: Type,
+    create_schema: Type[BaseModel],
+    update_schema: Type[BaseModel],
+    response_schema: Type[BaseModel],
+    list_response: Type[BaseModel],
     search_fields: Optional[List[str]] = None,
-    filter_fields: Optional[List[str]] = None,
-    allow_delete: bool = True,
+    require_auth: bool = True,
+    role_dependency: Optional[Callable] = None,
 ) -> APIRouter:
-    """Generate a standard CRUD router for an entity."""
     router = APIRouter(prefix=prefix, tags=tags)
 
+    dependencies = [Depends(role_dependency)] if role_dependency else []
+
     @router.get(
-        "/",
-        response_model=APIResponse,
-        summary=f"List {prefix.strip('/').replace('_', ' ')}",
+        "",
+        response_model=list_response,
+        summary=f"List {model_name}",
+        dependencies=dependencies,
     )
     async def list_items(
-        page: int = Query(default=1, ge=1),
-        page_size: int = Query(default=50, ge=1, le=1000),
-        sort_by: Optional[str] = Query(default=None),
-        sort_order: str = Query(default="asc", pattern="^(asc|desc)$"),
-        search: Optional[str] = Query(default=None),
-        db: AsyncSession = Depends(get_db),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(20, ge=1, le=100),
+        sort_by: Optional[str] = Query(None),
+        sort_order: str = Query("asc"),
+        search: Optional[str] = Query(None),
+        db: AsyncSession = Depends(get_db_session),
     ):
-        pagination = PaginationParams(page=page, page_size=page_size)
-        sorting = SortParams(sort_by=sort_by, sort_order=sort_order)
-
         items, total = await crud.get_multi(
             db,
-            pagination=pagination,
-            sorting=sorting,
-            filters={},
+            page=page,
+            page_size=page_size,
+            sort_by=sort_by,
+            sort_order=sort_order,
             search=search,
             search_fields=search_fields,
         )
-
         pages = (total + page_size - 1) // page_size if page_size else 0
-        return APIResponse(
-            data=items,
-            meta={
-                "total": total,
-                "page": page,
-                "page_size": page_size,
-                "pages": pages,
-                "sort_by": sort_by,
-                "sort_order": sort_order,
-            },
+        return list_response(
+            items=items,
+            total=total,
+            page=page,
+            page_size=page_size,
+            pages=pages,
         )
 
     @router.get(
         "/{item_id}",
-        response_model=APIResponse,
-        summary=f"Get {prefix.strip('/').replace('_', ' ')} by id",
+        response_model=response_schema,
+        summary=f"Get {model_name} by ID",
+        dependencies=dependencies,
     )
-    async def get_item(item_id: UUID, db: AsyncSession = Depends(get_db)):
-        item = await crud.get(db, item_id)
+    async def get_item(item_id: str, db: AsyncSession = Depends(get_db_session)):
+        from uuid import UUID
+
+        try:
+            uid = UUID(item_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid ID format")
+        item = await crud.get(db, id=uid)
         if not item:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Item not found",
-            )
-        return APIResponse(data=item)
+            raise HTTPException(status_code=404, detail=f"{model_name} not found")
+        return item
 
     @router.post(
-        "/",
-        response_model=APIResponse,
+        "",
+        response_model=response_schema,
         status_code=status.HTTP_201_CREATED,
-        summary=f"Create {prefix.strip('/').replace('_', ' ')}",
+        summary=f"Create {model_name}",
+        dependencies=dependencies,
     )
-    async def create_item(obj_in: create_schema, db: AsyncSession = Depends(get_db)):
-        item = await crud.create(db, obj_in)
-        return APIResponse(data=item, meta={"created": True})
+    async def create_item(
+        obj_in: create_schema, db: AsyncSession = Depends(get_db_session)
+    ):
+        return await crud.create(db, obj_in=obj_in)
 
     @router.patch(
         "/{item_id}",
-        response_model=APIResponse,
-        summary=f"Update {prefix.strip('/').replace('_', ' ')}",
+        response_model=response_schema,
+        summary=f"Update {model_name}",
+        dependencies=dependencies,
     )
     async def update_item(
-        item_id: UUID, obj_in: update_schema, db: AsyncSession = Depends(get_db)
+        item_id: str,
+        obj_in: update_schema,
+        db: AsyncSession = Depends(get_db_session),
     ):
-        item = await crud.get(db, item_id)
+        from uuid import UUID
+
+        try:
+            uid = UUID(item_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid ID format")
+        item = await crud.get(db, id=uid)
         if not item:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Item not found",
-            )
-        item = await crud.update(db, item, obj_in)
-        return APIResponse(data=item)
+            raise HTTPException(status_code=404, detail=f"{model_name} not found")
+        return await crud.update(db, db_obj=item, obj_in=obj_in)
 
-    if allow_delete:
+    @router.delete(
+        "/{item_id}",
+        status_code=status.HTTP_204_NO_CONTENT,
+        summary=f"Delete {model_name}",
+        dependencies=dependencies,
+    )
+    async def delete_item(item_id: str, db: AsyncSession = Depends(get_db_session)):
+        from uuid import UUID
 
-        @router.delete(
-            "/{item_id}",
-            response_model=APIResponse,
-            summary=f"Delete {prefix.strip('/').replace('_', ' ')}",
-        )
-        async def delete_item(item_id: UUID, db: AsyncSession = Depends(get_db)):
-            item = await crud.delete(db, item_id)
-            if not item:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Item not found",
-                )
-            return APIResponse(data=None, meta={"deleted": True})
+        try:
+            uid = UUID(item_id)
+        except ValueError:
+            raise HTTPException(status_code=400, detail="Invalid ID format")
+        item = await crud.delete(db, id=uid)
+        if not item:
+            raise HTTPException(status_code=404, detail=f"{model_name} not found")
+        return None
 
     return router

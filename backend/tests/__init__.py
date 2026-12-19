@@ -1,1 +1,1 @@
-"""SentinelForge backend tests."""
+"""Backend test package."""

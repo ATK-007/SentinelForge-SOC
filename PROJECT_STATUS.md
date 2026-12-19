@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-4 / 43 steps complete (9.3%)
+5 / 43 steps complete (11.6%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -29,7 +29,8 @@ Step 1 — Create the project workspace (COMPLETE)
 Step 2 — Master project instruction (COMPLETE — AGENTS.md created)
 Step 3 — Design the complete architecture (COMPLETE)
 Step 4 — Configure the development environment (COMPLETE)
-Step 5 — Build the backend and database (PENDING)
+Step 5 — Build the backend and database (COMPLETE)
+Step 6 — Implement enterprise authentication and security (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image
@@ -58,9 +59,23 @@ Step 5 — Build the backend and database (PENDING)
   - .gitignore and .dockerignore protect secrets and local artifacts
   - Verified: backend starts, health endpoints return 200, OpenAPI schema generated, Docker Compose config valid
 - Threat hunting API routes and engine present (pre-existing files committed in Step 4)
+- Step 5 — Backend and database:
+  - 20 SQLAlchemy models (users, roles, assets, endpoints, security_events,
+    security_alerts, incidents, investigation_timelines, analyst_notes,
+    evidence_records, detection_rules, detection_executions, threat_indicators,
+    mitre_techniques, sla_policies, escalations, soar_playbooks, soar_executions,
+    approval_requests, audit_logs, reports, connector_health, alert_event_links)
+  - Alembic initial migration (0001 initial schema) — upgrade + downgrade verified
+    against live Docker PostgreSQL
+  - Pydantic schemas for all entities
+  - Generic async CRUD base with pagination, filtering, sorting, searching
+  - Generic CRUD router factory; 36 versioned REST API v1 routes across 16 groups
+  - Auth routes: login, refresh, logout, me (JWT access + refresh tokens)
+  - OpenAPI at /docs and /openapi.json; health endpoints with graceful degradation
+  - Backend tests: 8 passed (health + CRUD); ruff clean on new code
 
 ## Blockers
 None yet.
 
 ## Last verified
-Dec 19 2026 — Phase 1 Steps 1–4 complete. Ready for Step 5 (backend and database).
+Dec 19 2026 — Phase 1 Steps 1–4 complete; Step 5 complete (backend + database, Alembic migration, 8 tests passing). Ready for Step 6 (authentication and security).

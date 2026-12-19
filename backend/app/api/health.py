@@ -4,12 +4,11 @@ These endpoints report the live status of the application and its dependencies.
 They are used by Docker Compose health checks and load balancers.
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
-from app.core.database import AsyncSessionLocal, get_db
+from app.core.database import AsyncSessionLocal
 from app.core.config import settings
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter()
 

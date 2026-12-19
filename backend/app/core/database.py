@@ -1,4 +1,7 @@
-"""Database session management using SQLAlchemy async."""
+"""Database session management using SQLAlchemy async.
+
+Import all models so the registry is populated for Alembic autogenerate.
+"""
 
 from typing import AsyncGenerator
 
@@ -8,6 +11,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
+import app.models  # noqa: F401  ensure all models are registered
 from app.core.config import settings
 
 engine = create_async_engine(

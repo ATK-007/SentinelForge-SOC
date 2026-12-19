@@ -1,58 +1,53 @@
-"""SQLAlchemy database models package.
+"""Database models package.
 
-Exports all models and the Base metadata for Alembic autogeneration.
+Import all models here so SQLAlchemy metadata (and Alembic autogenerate)
+discovers every table.
 """
 
-from app.models.base import (
-    Base,
-    Role,
-    User,
-    UserRole,
-    Asset,
-    SecurityEvent,
-    AlertEvent,
-    DetectionRule,
-    DetectionExecution,
-    SecurityAlert,
-    Incident,
-    IncidentAlert,
-    InvestigationTimeline,
+from app.models.alert import SecurityAlert, alert_event_links  # noqa: F401
+from app.models.asset import Asset, Endpoint  # noqa: F401
+from app.models.audit import AuditLog  # noqa: F401
+from app.models.base import Base, TimestampMixin, UUIDMixin, utc_now  # noqa: F401
+from app.models.connector import ConnectorHealth  # noqa: F401
+from app.models.detection import DetectionExecution, DetectionRule  # noqa: F401
+from app.models.event import SecurityEvent  # noqa: F401
+from app.models.incident import (  # noqa: F401
     AnalystNote,
     EvidenceRecord,
-    ThreatIndicator,
-    MITRETechnique,
-    SLAPolicy,
-    Escalation,
-    SOARPlaybook,
-    SOARExecution,
-    ApprovalRequest,
-    AuditLog,
-    Report,
-    ConnectorHealth,
+    Incident,
+    InvestigationTimeline,
 )
+from app.models.intelligence import ThreatIndicator  # noqa: F401
+from app.models.mitre import MitreTechnique  # noqa: F401
+from app.models.report import Report  # noqa: F401
+from app.models.sla import Escalation, SlaPolicy  # noqa: F401
+from app.models.soar import ApprovalRequest, SoarExecution, SoarPlaybook  # noqa: F401
+from app.models.user import Role, User  # noqa: F401
 
 __all__ = [
     "Base",
+    "TimestampMixin",
+    "UUIDMixin",
+    "utc_now",
     "Role",
     "User",
-    "UserRole",
     "Asset",
+    "Endpoint",
     "SecurityEvent",
-    "AlertEvent",
+    "SecurityAlert",
+    "alert_event_links",
     "DetectionRule",
     "DetectionExecution",
-    "SecurityAlert",
     "Incident",
-    "IncidentAlert",
     "InvestigationTimeline",
     "AnalystNote",
     "EvidenceRecord",
     "ThreatIndicator",
-    "MITRETechnique",
-    "SLAPolicy",
+    "MitreTechnique",
+    "SlaPolicy",
     "Escalation",
-    "SOARPlaybook",
-    "SOARExecution",
+    "SoarPlaybook",
+    "SoarExecution",
     "ApprovalRequest",
     "AuditLog",
     "Report",

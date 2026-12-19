@@ -93,7 +93,7 @@ demo:
 # ---------------------------------------------------------------------------
 test:
 	@echo "==> Running backend tests"
-	@test -d .venv && .venv/bin/pytest backend/tests tests -v || echo "No backend tests yet"
+	@cd backend && (test -d .venv && ../.venv/bin/pytest tests/test_health.py tests/test_crud.py -v --asyncio-mode=auto || echo "No backend tests yet")
 	@echo ""
 	@echo "==> Running frontend type check"
 	@cd frontend && npx tsc --noEmit

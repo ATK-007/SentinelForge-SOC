@@ -27,8 +27,11 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # CORS
-    BACKEND_CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    # CORS (comma-separated in .env; parse with cors_origins_list())
+    BACKEND_CORS_ORIGINS: str = "http://localhost:3000,http://127.0.0.1:3000"
+
+    def cors_origins_list(self) -> List[str]:
+        return [item.strip() for item in self.BACKEND_CORS_ORIGINS.split(",") if item.strip()]
 
     # --- Database ---
     DATABASE_URL: str = "postgresql+asyncpg://sentinelforge:sentinelforge@localhost:5432/sentinelforge"
