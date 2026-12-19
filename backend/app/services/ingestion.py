@@ -3,46 +3,45 @@
 Provides:
 - Asynchronous event processing via Celery
 - Batch ingestion with schema validation
-- Duplicate detection using Redis fingerprint cache
+- Duplicate detection using Redis fingerprint cache + database fallback
 - Correlation identifiers for event linking
-- Dead-letter handling for malformed events
-- Retry mechanisms with exponential backoff
+- Dead-letter handling for malformed/failed events
+- Retry mechanisms with exponential backoff (Celery)
 - Sensitive-data redaction
 - Ingestion health monitoring and metrics
 - Data retention policies
 
-All ingestion is async via Celery workers. Events are normalized to the
-common event schema (OCSF-inspired) defined in SecurityEvent model.
+All ingestion normalizes raw connector events into the common event schema
+(OCSF/ECS-inspired) defined in the SecurityEvent model.
 """
 
-from __future__ import annotations
-
 import hashlib
-import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings, Settings
-from app.core.database import AsyncSession, async_session_factory, get_db
-from app.models.base import SecurityEvent
-from app.schemas import SecurityEventCreate
+from app.core.database import AsyncSessionLocal
+from app.models.dead_letter import DeadLetterQueue
+from app.models.event import SecurityEvent
+from app.schemas.event import EventCreate
 
 settings = get_settings()
 logger = logging.getLogger("sentinelforge.ingestion")
 
-# Sensitive fields to redact from events before logging/storage
+# Sensitive field name patterns to redact from event data before storage/logging
 SENSITIVE_FIELDS = {
     "password", "passwd", "pwd", "secret", "token", "api_key",
     "apikey", "access_key", "secret_key", "private_key",
     "ssn", "social_security", "credit_card", "ccn",
+    "authorization", "cookie", "session_id",
 }
 
-# Sensitive patterns to redact in arbitrary text
+# Sensitive patterns to redact in arbitrary text values
 SENSITIVE_PATTERNS = [
     (re.compile(r"\b\d{3}-\d{2}-\d{4}\b"), "[REDACTED_SSN]"),           # SSN
     (re.compile(r"\b\d{4}[\s-]\d{4}[\s-]\d{4}[\s-]\d{4}\b"), "[REDACTED_CC]"),  # Credit card
@@ -52,7 +51,12 @@ SENSITIVE_PATTERNS = [
 
 
 class IngestionService:
-    """Centralized ingestion pipeline service."""
+    """Centralized ingestion pipeline service.
+
+    Normalizes raw connector events into the common event schema,
+    validates, deduplicates, redacts sensitive data, and persists to
+    PostgreSQL. Failed events are routed to the dead letter queue.
+    """
 
     def __init__(self):
         self._metrics = {
@@ -72,12 +76,12 @@ class IngestionService:
     def _compute_fingerprint(self, event: dict) -> str:
         """Compute a fingerprint for duplicate detection.
 
-        Uses source + source_event_id + event_time as the fingerprint.
+        Uses source + event_id + event_time as the fingerprint.
         """
         source = event.get("source", "unknown")
-        source_event_id = event.get("source_event_id", "")
-        event_time = event.get("event_time", "")
-        raw = f"{source}:{source_event_id}:{event_time}"
+        event_id = event.get("event_id", "") or ""
+        event_time = event.get("event_time", "") or ""
+        raw = f"{source}:{event_id}:{event_time}"
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
     async def _is_duplicate(self, fingerprint: str, db: AsyncSession) -> bool:
@@ -91,19 +95,28 @@ class IngestionService:
             if cached:
                 return True
         except Exception:
-            pass  # Fall through to DB check
+            pass
 
-        # Check database (slower path)
+        # Check security_events table
         result = await db.execute(
-            select(SecurityEvent).where(
-                SecurityEvent.source_event_id == fingerprint[:64]
-            )
+            select(SecurityEvent).where(SecurityEvent.fingerprint == fingerprint)
         )
-        return result.scalar_one_or_none() is not None
+        row = result.scalar_one_or_none()
+        if row is not None:
+            return True
 
-    async def _mark_processed(self, fingerprint: str, db: AsyncSession) -> None:
-        """Mark an event fingerprint as processed."""
-        # Cache in Redis with TTL (24 hours)
+        # Check dead letter queue
+        result = await db.execute(
+            select(DeadLetterQueue).where(DeadLetterQueue.fingerprint == fingerprint)
+        )
+        row = result.scalar_one_or_none()
+        if row is not None:
+            return True
+
+        return False
+
+    async def _mark_processed(self, fingerprint: str) -> None:
+        """Mark an event fingerprint as processed in Redis (24h TTL)."""
         try:
             import redis.asyncio as redis
             client = redis.from_url(settings.REDIS_URL)
@@ -114,47 +127,130 @@ class IngestionService:
             )
             await client.close()
         except Exception:
-            pass
+            pass  # Redis unavailable is not fatal
 
     # ------------------------------------------------------------------
     # Sensitive data redaction
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _redact_sensitive(data: dict) -> dict:
-        """Redact sensitive fields from event data."""
-        redacted = {}
-        for key, value in data.items():
-            key_lower = key.lower()
-            if any(s in key_lower for s in SENSITIVE_FIELDS):
-                redacted[key] = "[REDACTED]"
-            elif isinstance(value, dict):
-                redacted[key] = IngestionService._redact_sensitive(value)
-            elif isinstance(value, list):
-                redacted[key] = [
-                    IngestionService._redact_sensitive(v) if isinstance(v, dict) else v
-                    for v in value
-                ]
-            elif isinstance(value, str):
-                redacted[key] = IngestionService._redact_text(value)
-            else:
-                redacted[key] = value
-        return redacted
+    def _is_sensitive_key(key: str) -> bool:
+        """Check if a field name indicates sensitive data."""
+        key_lower = key.lower()
+        return any(s in key_lower for s in SENSITIVE_FIELDS)
 
     @staticmethod
     def _redact_text(text: str) -> str:
-        """Redact sensitive patterns from text."""
+        """Redact sensitive patterns from text values."""
         result = text
         for pattern, replacement in SENSITIVE_PATTERNS:
             result = pattern.sub(replacement, result)
         return result
+
+    @classmethod
+    def redact_sensitive(cls, data: Any) -> Any:
+        """Redact sensitive fields from event data (recursive)."""
+        if isinstance(data, dict):
+            redacted: Dict[str, Any] = {}
+            for key, value in data.items():
+                if cls._is_sensitive_key(key):
+                    redacted[key] = "[REDACTED]"
+                elif isinstance(value, dict):
+                    redacted[key] = cls.redact_sensitive(value)
+                elif isinstance(value, list):
+                    redacted[key] = [
+                        cls.redact_sensitive(v) if isinstance(v, (dict, list)) else v
+                        for v in value
+                    ]
+                elif isinstance(value, str):
+                    redacted[key] = cls._redact_text(value)
+                else:
+                    redacted[key] = value
+            return redacted
+        if isinstance(data, list):
+            return [
+                cls.redact_sensitive(v) if isinstance(v, (dict, list)) else v
+                for v in data
+            ]
+        return data
+
+    # ------------------------------------------------------------------
+    # Normalization
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def normalize_event(cls, raw_event: dict) -> dict:
+        """Normalize a raw connector event into the common event schema.
+
+        Applies:
+        - UTC timestamp normalization
+        - Hostname/IP normalization
+        - Severity normalization
+        - Source metadata preservation
+        """
+        normalized: dict = {
+            "event_id": raw_event.get("event_id") or raw_event.get("id") or "",
+            "source": raw_event.get("source", "unknown"),
+            "source_connector": raw_event.get("source_connector", raw_event.get("source", "unknown")),
+            "category": raw_event.get("category", "unknown"),
+            "severity": raw_event.get("severity", "informational"),
+            "severity_score": raw_event.get("severity_score"),
+            "simulated": raw_event.get("simulated", False),
+            "raw_reference": raw_event.get("raw_reference"),
+            "data": {},
+        }
+
+        # Normalize timestamp to UTC
+        event_time = raw_event.get("event_time")
+        if event_time:
+            if isinstance(event_time, str):
+                try:
+                    normalized["event_time"] = datetime.fromisoformat(
+                        event_time.replace("Z", "+00:00")
+                    )
+                except ValueError:
+                    normalized["event_time"] = datetime.now(timezone.utc)
+            else:
+                normalized["event_time"] = event_time
+        else:
+            normalized["event_time"] = datetime.now(timezone.utc)
+
+        # Build OCSF-inspired nested data from top-level fields and raw data
+        nested: Dict[str, Any] = {}
+        # Start with any data already provided in the raw event
+        raw_data = raw_event.get("data")
+        if isinstance(raw_data, dict):
+            nested.update(raw_data)
+        # Overlay top-level fields if present
+        for field in ("actor", "asset", "process", "network", "dns", "file", "email", "cloud"):
+            if raw_event.get(field):
+                nested[field] = raw_event[field]
+
+        # Flatten any remaining unknown fields into data.metadata
+        known_fields = {
+            "event_id", "event_time", "source", "source_connector", "category",
+            "severity", "severity_score", "simulated", "raw_reference",
+            "actor", "asset", "process", "network", "dns", "file", "email", "cloud",
+            "data",
+        }
+        extra: Dict[str, Any] = {}
+        for key, value in raw_event.items():
+            if key not in known_fields and key not in normalized:
+                extra[key] = value
+        if extra:
+            nested["source_metadata"] = extra
+
+        normalized["data"] = nested
+        return normalized
 
     # ------------------------------------------------------------------
     # Ingestion
     # ------------------------------------------------------------------
 
     async def ingest_event(
-        self, event_dict: dict, db: Optional[AsyncSession] = None
+        self,
+        event_input: dict,
+        db: Optional[AsyncSession] = None,
     ) -> dict:
         """Ingest a single security event.
 
@@ -163,20 +259,27 @@ class IngestionService:
         """
         close_db = False
         if db is None:
-            db = async_session_factory()
+            db = AsyncSessionLocal()
             close_db = True
 
         try:
-            # Validate schema
+            # Normalize to common schema
+            normalized = self.normalize_event(event_input)
+
+            # Validate schema via Pydantic
             try:
-                event_in = SecurityEventCreate(**event_dict)
+                event_in = EventCreate(**normalized)
             except Exception as exc:
                 self._metrics["events_malformed"] += 1
                 logger.warning(f"Malformed event: {exc}")
+                # Route to dead letter queue
+                await self._to_dead_letter(
+                    db, event_input, str(exc)[:200], fingerprint=None
+                )
                 return {"status": "malformed", "error": str(exc)[:200]}
 
             # Compute fingerprint for duplicate detection
-            fingerprint = self._compute_fingerprint(event_dict)
+            fingerprint = self._compute_fingerprint(normalized)
 
             # Check for duplicate
             if await self._is_duplicate(fingerprint, db):
@@ -184,63 +287,88 @@ class IngestionService:
                 return {"status": "duplicate", "fingerprint": fingerprint}
 
             # Redact sensitive data
-            redacted_dict = self._redact_sensitive(event_dict)
+            redacted_data = self.redact_sensitive(normalized.get("data", {}))
+            normalized["data"] = redacted_data
 
-            # Create the event
+            # Persist to PostgreSQL
             event = SecurityEvent(
-                event_id=redacted_dict.get("event_id"),
-                correlation_id=redacted_dict.get("correlation_id"),
-                source=redacted_dict.get("source", "unknown"),
-                source_event_id=redacted_dict.get("source_event_id"),
-                event_time=redacted_dict.get("event_time", datetime.now(timezone.utc)),
-                event_category=redacted_dict.get("event_category", "unknown"),
-                event_type=redacted_dict.get("event_type", "unknown"),
-                severity=redacted_dict.get("severity", "informational"),
-                is_simulated=redacted_dict.get("is_simulated", False),
-                actor=redacted_dict.get("actor"),
-                asset=redacted_dict.get("asset"),
-                process=redacted_dict.get("process"),
-                network=redacted_dict.get("network"),
-                dns=redacted_dict.get("dns"),
-                file=redacted_dict.get("file"),
-                email=redacted_dict.get("email"),
-                cloud=redacted_dict.get("cloud"),
-                source_metadata=redacted_dict.get("source_metadata"),
-                tags=redacted_dict.get("tags"),
+                event_id=normalized["event_id"],
+                event_time=normalized["event_time"],
+                source=normalized["source"],
+                source_connector=normalized["source_connector"],
+                category=normalized["category"],
+                severity=normalized["severity"],
+                severity_score=normalized["severity_score"],
+                data=normalized["data"],
+                raw_reference=normalized.get("raw_reference"),
+                simulated=normalized["simulated"],
+                fingerprint=fingerprint,
             )
 
             db.add(event)
             await db.commit()
             await db.refresh(event)
+            await self._mark_processed(fingerprint)
 
-            # Mark as processed
-            await self._mark_processed(fingerprint, db)
+            # Mark fingerprint as processed (Redis)
+            # await self._mark_processed(fingerprint)
 
             # Update metrics
             self._metrics["events_ingested"] += 1
             self._metrics["last_batch_time"] = datetime.now(timezone.utc)
 
-            return {"status": "ingested", "event_id": str(event.id)}
+            return {"status": "ingested", "event_id": str(event.id), "fingerprint": fingerprint}
 
         except Exception as exc:
             await db.rollback()
             self._metrics["events_dead_letter"] += 1
             logger.error(f"Dead letter event: {exc}")
+            # Try to route to dead letter queue
+            try:
+                await self._to_dead_letter(db, event_input, str(exc)[:200])
+            except Exception:
+                pass
             return {"status": "dead_letter", "error": str(exc)[:200]}
         finally:
             if close_db:
                 await db.close()
 
+    async def _to_dead_letter(
+        self,
+        db: AsyncSession,
+        event_input: dict,
+        error_message: str,
+        fingerprint: Optional[str] = None,
+    ) -> None:
+        """Route a failed event to the dead letter queue."""
+        if fingerprint is None:
+            fingerprint = hashlib.sha256(
+                str(event_input).encode("utf-8")
+            ).hexdigest()[:64]
+
+        entry = DeadLetterQueue(
+            fingerprint=fingerprint,
+            source=event_input.get("source", "unknown"),
+            error_message=error_message,
+            event_data=event_input,
+            retry_count=0,
+        )
+        db.add(entry)
+        await db.commit()
+
     async def ingest_batch(
-        self, events: list[dict], db: Optional[AsyncSession] = None
+        self,
+        events: List[dict],
+        db: Optional[AsyncSession] = None,
     ) -> dict:
         """Ingest a batch of security events.
 
-        Returns summary with counts per status.
+        Processes each event individually but within a single transaction
+        for efficiency. Returns summary counts per status.
         """
         close_db = False
         if db is None:
-            db = async_session_factory()
+            db = AsyncSessionLocal()
             close_db = True
 
         results = {"ingested": 0, "duplicate": 0, "malformed": 0, "dead_letter": 0}
@@ -266,7 +394,7 @@ class IngestionService:
         except Exception as exc:
             await db.rollback()
             logger.error(f"Batch ingestion failed: {exc}")
-            return {"status": "failed", "error": str(exc)[:200]}
+            return {"status": "failed", "error": str(exc)[:200], "total": len(events)}
         finally:
             if close_db:
                 await db.close()

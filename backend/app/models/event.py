@@ -41,6 +41,7 @@ class SecurityEvent(Base, TimestampMixin):
     raw_reference: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     simulated: Mapped[bool] = mapped_column(default=False, nullable=False)
+    fingerprint: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
 
     asset: Mapped[Optional["Asset"]] = relationship("Asset", back_populates="events")  # noqa: F821
     alerts: Mapped[List["SecurityAlert"]] = relationship(  # noqa: F821

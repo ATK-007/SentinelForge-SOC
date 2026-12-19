@@ -27,6 +27,7 @@ from app.api.v1 import (
     events,
     health as v1_health,
     incidents,
+    ingestion as ingestion_router,
     indicators,
     mitre,
     reports as reports_router,
@@ -197,6 +198,7 @@ def create_app() -> FastAPI:
     app.include_router(reports_router.router, prefix="/api/v1")
     app.include_router(connectors.router, prefix="/api/v1")
     app.include_router(simulation_router.router, prefix="/api/v1")
+    app.include_router(ingestion_router.router, prefix="/api/v1")
 
     @app.get("/", tags=["root"])
     async def root():

@@ -9,6 +9,7 @@ from app.models.asset import Asset, Endpoint  # noqa: F401
 from app.models.audit import AuditLog  # noqa: F401
 from app.models.base import Base, TimestampMixin, UUIDMixin, utc_now  # noqa: F401
 from app.models.connector import ConnectorHealth  # noqa: F401
+from app.models.dead_letter import DeadLetterQueue  # noqa: F401
 from app.models.detection import DetectionExecution, DetectionRule  # noqa: F401
 from app.models.event import SecurityEvent  # noqa: F401
 from app.models.incident import (  # noqa: F401
@@ -53,5 +54,6 @@ __all__ = [
     "AuditLog",
     "Report",
     "ConnectorHealth",
+    "DeadLetterQueue",
     "UserSession",
 ]
