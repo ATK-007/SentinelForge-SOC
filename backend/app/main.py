@@ -25,6 +25,7 @@ from app.api.v1 import (
     alerts,
     assets,
     audit,
+    ai_copilot as ai_copilot_router,
     auth as auth_router,
     connectors,
     detection_rules,
@@ -226,6 +227,7 @@ def create_app() -> FastAPI:
     app.include_router(mitre.router, prefix="/api/v1")
     app.include_router(sla.router, prefix="/api/v1")
     app.include_router(soar.router, prefix="/api/v1")
+    app.include_router(ai_copilot_router.router, prefix="/api/v1")
     app.include_router(audit.router, prefix="/api/v1")
     app.include_router(reports_router.router, prefix="/api/v1")
     app.include_router(connectors.router, prefix="/api/v1")

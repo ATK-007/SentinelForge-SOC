@@ -17,7 +17,7 @@ Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 | Phase 3 — Security monitoring and ingestion | Steps 7–11 | Complete |
 | Phase 4 — Threat detection and intelligence | Steps 12–16 | Complete |
 | Phase 5 — Enterprise SOC operations | Steps 17–19 | Complete |
-| Phase 6 — SOAR and artificial intelligence | Steps 20–21 | In Progress |
+| Phase 6 — SOAR and artificial intelligence | Steps 20–21 | Complete |
 | Phase 7 — Premium frontend and dashboards | Steps 22–24 | Pending |
 | Phase 8 — Testing and security validation | Steps 25–27 | Pending |
 | Phase 9 — Deployment and DevSecOps | Steps 28–29 | Pending |
