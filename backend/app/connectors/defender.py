@@ -1,610 +1,493 @@
-"""Microsoft Defender XDR connector for SentinelForge.
+"""Microsoft Defender XDR connector.
 
-Connects to Microsoft Defender XDR via Microsoft Defender API using Azure AD
-OAuth2 authentication.
+Uses Azure AD OAuth2 client-credentials authentication to call the Microsoft
+Defender XDR API (api.securitycenter.microsoft.com).
 
-Capabilities:
+Supports:
 - Security alert retrieval with pagination
 - Incident retrieval and synchronization
 - Advanced hunting queries (KQL)
-- Endpoint inventory where available
-- Security event retrieval
+- Endpoint inventory (device list)
 - Connector health monitoring
-- Synchronization checkpoints
-- Rate-limit handling with retry logic
 
-Authentication: Azure AD OAuth2 client credentials flow.
-Never hardcodes client secrets — loaded from environment variables.
-
-Live integration is DISABLED by default. In simulation mode, returns clearly
-labeled synthetic data with is_simulated=true.
-
-Never invents Microsoft API responses or claims untested integrations are functional.
+Live mode is opt-in and disabled by default. The connector is never marked
+'live' unless a real authentication + API call against Defender XDR succeeds.
+In simulation mode it returns clearly labeled synthetic Defender XDR alerts.
 """
 
-from __future__ import annotations
-
-import asyncio
-import random
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 
-from app.connectors.base import BaseConnector, ConnectorStatus, ConnectorAlert
-from app.core.config import get_settings, Settings
+from app.connectors.base import BaseConnector, ConnectorAlert, ConnectorStatus
+from app.connectors.microsoft_base import MicrosoftAuth, MicrosoftHttpClient
 
-settings = get_settings()
+
+def _iso_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse_iso(ts: Optional[str]) -> datetime:
+    if not ts:
+        return _iso_now()
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except ValueError:
+        return _iso_now()
+
+
+def _defender_severity(severity: Any) -> str:
+    """Map Microsoft Defender severity to SentinelForge severity."""
+    mapping = {
+        "high": "high",
+        "medium": "medium",
+        "low": "low",
+        "informational": "informational",
+        "unspecified": "informational",
+    }
+    if isinstance(severity, str):
+        return mapping.get(severity.lower(), "medium")
+    return "medium"
 
 
 class MicrosoftDefenderXDRConnector(BaseConnector):
-    """Microsoft Defender XDR connector.
+    """Microsoft Defender XDR connector (api.securitycenter.microsoft.com)."""
 
-    Modes:
-    - simulation (default): synthetic alerts/incidents/endpoints, status "simulated"
-    - live: connects to real Microsoft Defender XDR API
-    - disabled: connector turned off, status "disabled"
-    """
+    BASE_URL = "https://api.securitycenter.microsoft.com"
 
     def __init__(
         self,
-        name: str = "microsoft_defender_xdr",
-        enabled: bool = False,
+        name: str = "microsoft-defender-xdr",
         tenant_id: Optional[str] = None,
         client_id: Optional[str] = None,
         client_secret: Optional[str] = None,
+        enabled: bool = True,
+        live_mode: bool = False,
+        max_retries: int = 3,
+        request_timeout: float = 30.0,
     ):
-        super().__init__(name=name, enabled=enabled)
-        self.tenant_id = tenant_id or ""
-        self.client_id = client_id or ""
-        self.client_secret = client_secret or ""
-        self._access_token: Optional[str] = None
-        self._token_expires_at: Optional[datetime] = None
-        self._client: Optional[httpx.AsyncClient] = None
-        self._rng = random.Random(42)
-        self._sync_checkpoint: Optional[datetime] = None
+        super().__init__(
+            name=name, source="microsoft_defender_xdr", enabled=enabled, live_mode=live_mode
+        )
+        self.tenant_id = tenant_id
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self.max_retries = max_retries
+        self.request_timeout = request_timeout
+        self._checkpoint: Optional[str] = None  # last alert time / id for incremental sync
 
-        # Sample alert templates for simulation mode
-        self._sample_alerts = [
-            {
-                "title": "Malware detected on endpoint",
-                "severity": "High",
-                "description": "Trojan:Win32/Cridev.B!ml detected on WKS-1024",
-                "category": "Malware",
-                "mitre_techniques": ["T1486", "T1204"],
-            },
-            {
-                "title": "Suspicious process execution",
-                "severity": "Medium",
-                "description": "Unusual child process of winword.exe detected",
-                "category": "Execution",
-                "mitre_techniques": ["T1204.002"],
-            },
-            {
-                "title": "Potential lateral movement",
-                "severity": "High",
-                "description": "SMB session initiated from compromised endpoint",
-                "category": "LateralMovement",
-                "mitre_techniques": ["T1021"],
-            },
-        ]
-
-        # Sample endpoint templates for simulation mode
-        self._sample_endpoints = [
-            {
-                "device_name": "WKS-1024",
-                "device_id": "ep-001",
-                "os": "Windows 11",
-                "os_version": "22H2",
-                "risk_score": 45,
-                "is_healthy": True,
-                "last_seen": "2026-12-18T10:00:00Z",
-            },
-            {
-                "device_name": "SRV-AD-01",
-                "device_id": "ep-002",
-                "os": "Windows Server 2022",
-                "os_version": "21H2",
-                "risk_score": 72,
-                "is_healthy": False,
-                "last_seen": "2026-12-18T09:45:00Z",
-            },
-            {
-                "device_name": "LPT-FINANCE-14",
-                "device_id": "ep-003",
-                "os": "Windows 10",
-                "os_version": "22H2",
-                "risk_score": 30,
-                "is_healthy": True,
-                "last_seen": "2026-12-18T10:15:00Z",
-            },
-        ]
+    # ------------------------------------------------------------------
+    # Connector interface
+    # ------------------------------------------------------------------
 
     async def connect(self) -> bool:
-        """Establish connection to Microsoft Defender XDR via Azure AD."""
         if not self.enabled:
-            self._connected = False
-            self._error = "Connector disabled"
+            self._status = ConnectorStatus.DISABLED
             return False
 
-        # Simulation mode
-        if not self.client_id or not self.tenant_id:
-            self._connected = True
-            self._error = None
-            self._last_sync = datetime.now(timezone.utc)
-            self._sync_checkpoint = self._last_sync
+        if not self.live_mode:
+            self._mark_simulated()
             return True
 
-        # Live mode — authenticate with Azure AD
+        if not all([self.tenant_id, self.client_id, self.client_secret]):
+            self._mark_disconnected("Microsoft Defender XDR configuration incomplete")
+            return False
+
+        auth = MicrosoftAuth(
+            tenant_id=self.tenant_id,
+            client_id=self.client_id,
+            client_secret=self.client_secret,
+            resource="https://api.securitycenter.microsoft.com",
+        )
+        client = MicrosoftHttpClient(auth, timeout=self.request_timeout, max_retries=self.max_retries)
+
         try:
-            self._client = httpx.AsyncClient(timeout=30.0)
+            async with httpx.AsyncClient() as http:
+                token = await auth.get_token(http)
+                if token is None:
+                    self._mark_disconnected("Microsoft Defender XDR authentication failed")
+                    return False
 
-            token_url = f"https://login.microsoftonline.com/{self.tenant_id}/oauth2/v2.0/token"
-            token_data = {
-                "client_id": self.client_id,
-                "client_secret": self.client_secret,
-                "scope": "https://api.securitycenter.microsoft.com/.default",
-                "grant_type": "client_credentials",
-            }
-            token_resp = await self._client.post(token_url, data=token_data)
-            if token_resp.status_code != 200:
-                self._connected = False
-                self._error = f"Azure AD auth failed: HTTP {token_resp.status_code}"
-                await self._client.aclose()
-                self._client = None
-                return False
-
-            token_json = token_resp.json()
-            self._access_token = token_json.get("access_token")
-            expires_in = token_json.get("expires_in", 3600)
-            self._token_expires_at = datetime.now(timezone.utc) + timedelta(
-                seconds=expires_in
-            )
-
-            self._client.headers["Authorization"] = f"Bearer {self._access_token}"
-            self._client.headers["Content-Type"] = "application/json"
-            self._connected = True
-            self._error = None
-            self._last_sync = datetime.now(timezone.utc)
-            self._sync_checkpoint = self._last_sync
-            return True
-
-        except Exception as exc:
-            self._connected = False
-            self._error = str(exc)[:200]
-            if self._client:
-                await self._client.aclose()
-                self._client = None
+                # Verify reachability by fetching a small alerts page
+                url = f"{self.BASE_URL}/api/alerts"
+                params = {"$top": 1}
+                resp = await client.request_with_retry(http, "GET", url, params=params)
+                if resp is None or resp.status_code >= 400:
+                    self._mark_disconnected(
+                        f"Defender XDR unreachable (HTTP {resp.status_code if resp else 'no response'})"
+                    )
+                    return False
+                self._mark_healthy()
+                return True
+        except Exception as exc:  # pragma: no cover - live path
+            self._mark_disconnected(str(exc))
             return False
 
     async def disconnect(self) -> bool:
-        """Close connection."""
-        self._access_token = None
-        self._token_expires_at = None
-        if self._client:
-            await self._client.aclose()
-            self._client = None
-        self._connected = False
+        self._status = ConnectorStatus.SIMULATED if not self.live_mode else ConnectorStatus.DISCONNECTED
+        self._checkpoint = None
         return True
 
-    async def health(self) -> ConnectorStatus:
-        """Return current connector health status."""
-        if not self.enabled:
-            return ConnectorStatus(
-                name=self.name,
-                status="disabled",
-                last_sync_at=self._last_sync,
-                details={"mode": "disabled"},
-            )
-
-        if not self.client_id or not self.tenant_id:
-            return ConnectorStatus(
-                name=self.name,
-                status="simulated",
-                last_sync_at=self._last_sync,
-                error_message=self._error,
-                details={
-                    "mode": "simulation",
-                    "note": "Synthetic alerts/endpoints only",
-                    "sync_checkpoint": self._sync_checkpoint.isoformat()
-                    if self._sync_checkpoint
-                    else None,
-                },
-            )
-
-        if self._token_expires_at and datetime.now(timezone.utc) > self._token_expires_at:
-            self._connected = False
-            self._error = "Access token expired"
-
-        if self._connected:
-            return ConnectorStatus(
-                name=self.name,
-                status="live",
-                last_sync_at=self._last_sync,
-                details={
-                    "mode": "live",
-                    "sync_checkpoint": self._sync_checkpoint.isoformat()
-                    if self._sync_checkpoint
-                    else None,
-                },
-            )
-
-        return ConnectorStatus(
-            name=self.name,
-            status="disconnected",
-            last_sync_at=self._last_sync,
-            error_message=self._error,
-            details={"mode": "live"},
-        )
-
     async def fetch_alerts(
-        self, last_sync: Optional[datetime] = None, limit: int = 100
-    ) -> list[ConnectorAlert]:
-        """Fetch security alerts from Microsoft Defender XDR.
-
-        In simulation mode, returns clearly labeled synthetic alerts.
-        In live mode, queries the Microsoft Defender API.
-        """
+        self,
+        limit: int = 100,
+        since: Optional[datetime] = None,
+    ) -> List[ConnectorAlert]:
         if not self.enabled:
             return []
 
-        if not self.client_id or not self.tenant_id:
-            return self._fetch_simulated_alerts(limit=limit)
+        # ---- Simulation mode -----------------------------------------
+        if not self.live_mode:
+            alerts = self._simulated_alerts(limit=limit, since=since)
+            self._mark_simulated()
+            self._last_sync = _iso_now()
+            return alerts
 
-        return await self._fetch_live_alerts(last_sync=last_sync, limit=limit)
-
-    # ----- Simulation mode -----
-
-    def _fetch_simulated_alerts(self, limit: int = 100) -> list[ConnectorAlert]:
-        """Generate synthetic Microsoft Defender XDR alerts."""
-        alerts: list[ConnectorAlert] = []
-        count = min(limit, self._rng.randint(1, 6))
-
-        for _ in range(count):
-            template = self._rng.choice(self._sample_alerts)
-            event_time = datetime.now(timezone.utc) - timedelta(
-                minutes=self._rng.randint(0, 180)
-            )
-
-            alert = ConnectorAlert(
-                source_event_id=f"defender-{uuid.uuid4().hex[:12]}",
-                source="microsoft_defender_xdr",
-                event_time=event_time,
-                severity=self._defender_severity(template["severity"]),
-                title=template["title"],
-                description=template["description"],
-                raw_payload={
-                    "alert_title": template["title"],
-                    "severity": template["severity"],
-                    "category": template["category"],
-                    "mitre_techniques": template["mitre_techniques"],
-                },
-                is_simulated=True,
-            )
-            alerts.append(alert)
-
-        self._last_sync = datetime.now(timezone.utc)
-        self._sync_checkpoint = self._last_sync
-        return alerts
-
-    # ----- Live mode -----
-
-    async def _fetch_live_alerts(
-        self, last_sync: Optional[datetime] = None, limit: int = 100
-    ) -> list[ConnectorAlert]:
-        """Fetch real alerts from Microsoft Defender XDR API."""
-        if not self._client:
+        # ---- Live mode -----------------------------------------------
+        if not all([self.tenant_id, self.client_id, self.client_secret]):
+            self._mark_disconnected("Microsoft Defender XDR configuration incomplete")
             return []
+
+        auth = MicrosoftAuth(
+            tenant_id=self.tenant_id,
+            client_id=self.client_id,
+            client_secret=self.client_secret,
+            resource="https://api.securitycenter.microsoft.com",
+        )
+        client = MicrosoftHttpClient(auth, timeout=self.request_timeout, max_retries=self.max_retries)
 
         try:
-            if self._token_expires_at and datetime.now(timezone.utc) > self._token_expires_at:
-                await self._refresh_token()
+            async with httpx.AsyncClient() as http:
+                await auth.get_token(http)
 
-            # Microsoft Defender API endpoint for alerts
-            alert_url = "https://api.securitycenter.microsoft.com/api/alerts"
-            params: dict = {"$top": min(limit, 100)}
-            if last_sync:
-                params["$filter"] = f"alertCreationTime ge {last_sync.strftime('%Y-%m-%dT%H:%M:%SZ')}"
+                url = f"{self.BASE_URL}/api/alerts"
+                params: Dict[str, Any] = {"$top": min(limit, 200)}
+                if since:
+                    params["$filter"] = (
+                        f"alertCreationTime ge {since.strftime('%Y-%m-%dT%H:%M:%SZ')}"
+                    )
 
-            all_alerts: list[ConnectorAlert] = []
-            next_link: Optional[str] = None
+                resp = await client.request_with_retry(http, "GET", url, params=params)
+                if resp is None or resp.status_code >= 400:
+                    self._mark_disconnected(
+                        f"Defender XDR alerts fetch failed (HTTP {resp.status_code if resp else 'no response'})"
+                    )
+                    return []
 
-            while len(all_alerts) < limit:
-                if next_link:
-                    response = await self._client.get(next_link)
-                else:
-                    response = await self._client.get(alert_url, params=params)
+                data = resp.json()
+                items = data.get("value", []) or []
 
-                if response.status_code == 429:
-                    retry_after = int(response.headers.get("Retry-After", "5"))
-                    await asyncio.sleep(min(retry_after, 30))
-                    continue
-
-                if response.status_code != 200:
-                    self._error = f"Defender API error: HTTP {response.status_code}"
-                    break
-
-                data = response.json()
-                items = data.get("value", [])
-
+                alerts: List[ConnectorAlert] = []
                 for item in items:
-                    alert = self._parse_defender_alert(item)
-                    if alert:
-                        all_alerts.append(alert)
-                        if len(all_alerts) >= limit:
-                            break
+                    alert_id = str(item.get("id") or uuid.uuid4())
+                    severity = _defender_severity(item.get("severity"))
+                    created = _parse_iso(item.get("alertCreationTime"))
 
-                next_link = data.get("@odata.nextLink")
-                if not next_link:
-                    break
+                    if since and created < since:
+                        continue
 
-            self._last_sync = datetime.now(timezone.utc)
-            self._sync_checkpoint = self._last_sync
-            return all_alerts
+                    alerts.append(
+                        ConnectorAlert(
+                            alert_id=alert_id,
+                            source="microsoft_defender_xdr",
+                            connector=self.name,
+                            event_time=created,
+                            severity=severity,
+                            title=item.get("title") or "Defender XDR alert",
+                            description=item.get("description") or "",
+                            raw=item,
+                            agent_id=str(item.get("machineId")) if item.get("machineId") else None,
+                            agent_name=item.get("machineName"),
+                            rule_id=str(item.get("alertId")) if item.get("alertId") else None,
+                            simulated=False,
+                        )
+                    )
+                    if len(alerts) >= limit:
+                        break
 
-        except httpx.HTTPError as exc:
-            self._error = f"HTTP error: {str(exc)[:200]}"
-            self._connected = False
+                if alerts:
+                    self._checkpoint = alerts[-1].alert_id
+                self._mark_healthy(checkpoint=self._checkpoint)
+                self._last_sync = _iso_now()
+                return alerts
+
+        except Exception as exc:  # pragma: no cover - live path
+            self._mark_disconnected(str(exc))
             return []
-        except Exception as exc:
-            self._error = str(exc)[:200]
-            return []
-
-    async def _refresh_token(self):
-        """Refresh the Azure AD access token."""
-        if not self._client:
-            return
-        token_url = f"https://login.microsoftonline.com/{self.tenant_id}/oauth2/v2.0/token"
-        token_data = {
-            "client_id": self.client_id,
-            "client_secret": self.client_secret,
-            "scope": "https://api.securitycenter.microsoft.com/.default",
-            "grant_type": "client_credentials",
-        }
-        resp = await self._client.post(token_url, data=token_data)
-        if resp.status_code == 200:
-            token_json = resp.json()
-            self._access_token = token_json.get("access_token")
-            expires_in = token_json.get("expires_in", 3600)
-            self._token_expires_at = datetime.now(timezone.utc) + timedelta(
-                seconds=expires_in
-            )
-            self._client.headers["Authorization"] = f"Bearer {self._access_token}"
 
     async def fetch_incidents(
-        self, last_sync: Optional[datetime] = None, limit: int = 50
-    ) -> list[dict]:
-        """Fetch incidents from Microsoft Defender XDR (live mode only).
-
-        In simulation mode, returns synthetic incidents.
-        """
-        if not self.client_id or not self.tenant_id:
-            return self._fetch_simulated_incidents(limit=limit)
-        return await self._fetch_live_incidents(last_sync=last_sync, limit=limit)
-
-    def _fetch_simulated_incidents(self, limit: int = 50) -> list[dict]:
-        """Generate synthetic Microsoft Defender XDR incidents."""
-        incidents: list[dict] = []
-        count = min(limit, self._rng.randint(1, 3))
-
-        for _ in range(count):
-            template = self._rng.choice(self._sample_alerts)
-            incident_time = datetime.now(timezone.utc) - timedelta(
-                hours=self._rng.randint(1, 48)
-            )
-            incidents.append({
-                "incident_id": f"defender-inc-{uuid.uuid4().hex[:12]}",
-                "title": template["title"],
-                "severity": template["severity"],
-                "status": self._rng.choice(["New", "InProgress", "Resolved"]),
-                "description": template["description"],
-                "event_time": incident_time.isoformat(),
-                "is_simulated": True,
-                "source": "microsoft_defender_xdr",
-            })
-
-        return incidents
-
-    async def _fetch_live_incidents(
-        self, last_sync: Optional[datetime] = None, limit: int = 50
-    ) -> list[dict]:
-        """Fetch real incidents from Microsoft Defender XDR."""
-        if not self._client:
+        self,
+        limit: int = 100,
+        since: Optional[datetime] = None,
+    ) -> List[ConnectorAlert]:
+        """Fetch Defender XDR incidents (simulation mode returns labeled synthetic data)."""
+        if not self.enabled:
             return []
 
-        try:
-            incident_url = "https://api.securitycenter.microsoft.com/api/incidents"
-            params: dict = {"$top": min(limit, 100)}
-            if last_sync:
-                params["$filter"] = f"createdTime ge {last_sync.strftime('%Y-%m-%dT%H:%M:%SZ')}"
-
-            response = await self._client.get(incident_url, params=params)
-            if response.status_code != 200:
-                self._error = f"Defender incidents API error: HTTP {response.status_code}"
-                return []
-
-            data = response.json()
-            incidents = []
-            for item in data.get("value", []):
-                incidents.append({
-                    "incident_id": item.get("id", f"defender-inc-{uuid.uuid4().hex[:12]}"),
-                    "title": item.get("title", "Untitled incident"),
-                    "severity": item.get("severity", "Medium"),
-                    "status": item.get("status", "New"),
-                    "description": item.get("description", ""),
-                    "event_time": item.get("createdTime", datetime.now(timezone.utc).isoformat()),
-                    "is_simulated": False,
-                    "source": "microsoft_defender_xdr",
-                })
-
+        # ---- Simulation mode -----------------------------------------
+        if not self.live_mode:
+            incidents = self._simulated_incidents(limit=limit, since=since)
+            self._mark_simulated()
+            self._last_sync = _iso_now()
             return incidents
 
-        except Exception as exc:
-            self._error = str(exc)[:200]
-            return []
-
-    async def get_endpoint_inventory(
-        self, limit: int = 100
-    ) -> list[dict]:
-        """Get endpoint inventory from Microsoft Defender XDR (live mode only).
-
-        In simulation mode, returns synthetic endpoints.
-        """
-        if not self.client_id or not self.tenant_id:
-            return self._fetch_simulated_endpoints(limit=limit)
-        return await self._fetch_live_endpoints(limit=limit)
-
-    def _fetch_simulated_endpoints(self, limit: int = 100) -> list[dict]:
-        """Generate synthetic endpoint inventory."""
-        endpoints: list[dict] = []
-        count = min(limit, len(self._sample_endpoints))
-        for i in range(count):
-            ep = self._sample_endpoints[i].copy()
-            ep["is_simulated"] = True
-            endpoints.append(ep)
-        return endpoints
-
-    async def _fetch_live_endpoints(self, limit: int = 100) -> list[dict]:
-        """Fetch real endpoint inventory from Microsoft Defender XDR."""
-        if not self._client:
+        # ---- Live mode -----------------------------------------------
+        if not all([self.tenant_id, self.client_id, self.client_secret]):
+            self._mark_disconnected("Microsoft Defender XDR configuration incomplete")
             return []
 
         try:
-            endpoint_url = "https://api.securitycenter.microsoft.com/api/machines"
-            params: dict = {"$top": min(limit, 100)}
+            auth = MicrosoftAuth(
+                tenant_id=self.tenant_id,
+                client_id=self.client_id,
+                client_secret=self.client_secret,
+                resource="https://api.securitycenter.microsoft.com",
+            )
+            client = MicrosoftHttpClient(auth, timeout=self.request_timeout, max_retries=self.max_retries)
 
-            response = await self._client.get(endpoint_url, params=params)
-            if response.status_code != 200:
-                self._error = f"Defender endpoints API error: HTTP {response.status_code}"
-                return []
-
-            data = response.json()
-            endpoints = []
-            for item in data.get("value", []):
-                endpoints.append({
-                    "device_name": item.get("computerName", "Unknown"),
-                    "device_id": item.get("id", ""),
-                    "os": item.get("osPlatform", ""),
-                    "os_version": item.get("osVersion", ""),
-                    "risk_score": item.get("riskScore", 0),
-                    "is_healthy": item.get("healthStatus", "") == "Healthy",
-                    "last_seen": item.get("lastSeen", datetime.now(timezone.utc).isoformat()),
-                    "is_simulated": False,
-                    "source": "microsoft_defender_xdr",
-                })
-
-            return endpoints
-
-        except Exception as exc:
-            self._error = str(exc)[:200]
+            async with httpx.AsyncClient() as http:
+                await auth.get_token(http)
+                url = f"{self.BASE_URL}/api/incidents"
+                params: Dict[str, Any] = {"$top": min(limit, 200)}
+                if since:
+                    params["$filter"] = (
+                        f"createdTime ge {since.strftime('%Y-%m-%dT%H:%M:%SZ')}"
+                    )
+                resp = await client.request_with_retry(http, "GET", url, params=params)
+                if resp is None or resp.status_code >= 400:
+                    return []
+                data = resp.json()
+                items = data.get("value", []) or []
+                alerts: List[ConnectorAlert] = []
+                for item in items:
+                    alert_id = str(item.get("id") or uuid.uuid4())
+                    severity = _defender_severity(item.get("severity"))
+                    created = _parse_iso(item.get("createdTime"))
+                    if since and created < since:
+                        continue
+                    alerts.append(
+                        ConnectorAlert(
+                            alert_id=alert_id,
+                            source="microsoft_defender_xdr",
+                            connector=self.name,
+                            event_time=created,
+                            severity=severity,
+                            title=item.get("title") or "Defender XDR incident",
+                            description=item.get("description") or "",
+                            raw=item,
+                            agent_id=None,
+                            agent_name=None,
+                            rule_id=None,
+                            simulated=False,
+                        )
+                    )
+                return alerts
+        except Exception:  # pragma: no cover - live path
             return []
+
+    def _simulated_incidents(
+        self, limit: int = 100, since: Optional[datetime] = None
+    ) -> List[ConnectorAlert]:
+        """Generate clearly labeled synthetic Defender XDR incidents."""
+        now = _iso_now()
+        scenarios = [
+            {
+                "title": "Multiple alerts correlated: ransomware campaign",
+                "severity": "critical",
+                "description": "Multiple Defender alerts correlated into a single ransomware incident.",
+                "classification": "TruePositive",
+            },
+            {
+                "title": "Phishing campaign targeting finance team",
+                "severity": "high",
+                "description": "Several users received a phishing email with a malicious attachment.",
+                "classification": "TruePositive",
+            },
+            {
+                "title": "Suspicious PowerShell execution on endpoint",
+                "severity": "high",
+                "description": "Encoded PowerShell command detected on a workstation.",
+                "classification": "TruePositive",
+            },
+            {
+                "title": "Credential dumping attempt via LSASS",
+                "severity": "critical",
+                "description": "Process attempted to read LSASS memory for credential extraction.",
+                "classification": "TruePositive",
+            },
+            {
+                "title": "Unauthorized application installed",
+                "severity": "low",
+                "description": "Non-catalog application installed on endpoint without approval.",
+                "classification": "Informational",
+            },
+        ]
+        incidents: List[ConnectorAlert] = []
+        for i, s in enumerate(scenarios[:limit]):
+            evt_time = now - timedelta(minutes=(limit - i) * 10)
+            if since and evt_time < since:
+                continue
+            alert_id = f"sim-defender-incident-{i:04d}"
+            incidents.append(
+                ConnectorAlert(
+                    alert_id=alert_id,
+                    source="microsoft_defender_xdr",
+                    connector=self.name,
+                    event_time=evt_time,
+                    severity=s["severity"],
+                    title=s["title"],
+                    description=s["description"],
+                    raw={
+                        "id": alert_id,
+                        "title": s["title"],
+                        "description": s["description"],
+                        "severity": s["severity"],
+                        "classification": s["classification"],
+                        "createdTime": evt_time.isoformat(),
+                    },
+                    agent_id=None,
+                    agent_name=None,
+                    rule_id=None,
+                    simulated=True,
+                )
+            )
+        return incidents
 
     async def run_hunting_query(
-        self, kql_query: str, timespan: str = "P1D"
-    ) -> dict:
-        """Run a KQL hunting query via Microsoft Defender advanced hunting (live mode).
+        self,
+        query: str,
+        timespan: Optional[str] = None,
+    ) -> List[Dict[str, Any]]:
+        """Run an advanced hunting query (KQL) against Defender XDR.
 
-        In simulation mode, returns clearly labeled empty results.
+        Returns raw query results. Live mode only; simulation mode returns [].
         """
-        if not self.client_id or not self.tenant_id:
-            return {
-                "query": kql_query,
-                "timespan": timespan,
-                "results": [],
-                "result_count": 0,
-                "is_simulated": True,
-                "note": "Simulation mode — no real query executed",
-            }
-        return await self._run_live_hunting_query(kql_query, timespan)
-
-    async def _run_live_hunting_query(
-        self, kql_query: str, timespan: str
-    ) -> dict:
-        """Run a real KQL query via Microsoft Defender advanced hunting API."""
-        if not self._client:
-            return {"query": kql_query, "results": [], "result_count": 0, "is_simulated": False, "error": "No client"}
-
+        if not self.live_mode:
+            return []
+        if not all([self.tenant_id, self.client_id, self.client_secret]):
+            return []
         try:
-            query_url = "https://api.securitycenter.microsoft.com/api/advancedqueries/run"
-            body = {
-                "Query": kql_query,
-                "Timespan": timespan,
-            }
-
-            response = await self._client.post(query_url, json=body)
-            if response.status_code != 200:
-                self._error = f"Hunting query error: HTTP {response.status_code}"
-                return {
-                    "query": kql_query,
-                    "results": [],
-                    "result_count": 0,
-                    "is_simulated": False,
-                    "error": f"HTTP {response.status_code}",
-                }
-
-            data = response.json()
-            results = data.get("Results", [])
-            return {
-                "query": kql_query,
-                "timespan": timespan,
-                "results": results,
-                "result_count": len(results),
-                "is_simulated": False,
-            }
-
-        except Exception as exc:
-            self._error = str(exc)[:200]
-            return {
-                "query": kql_query,
-                "results": [],
-                "result_count": 0,
-                "is_simulated": False,
-                "error": str(exc)[:200],
-            }
-
-    def _parse_defender_alert(self, item: dict) -> Optional[ConnectorAlert]:
-        """Parse a raw Microsoft Defender alert into a ConnectorAlert."""
-        try:
-            return ConnectorAlert(
-                source_event_id=str(item.get("id", f"defender-{uuid.uuid4().hex[:12]}")),
-                source="microsoft_defender_xdr",
-                event_time=self._parse_time(item.get("alertCreationTime")),
-                severity=self._defender_severity(item.get("severity", "Medium")),
-                title=item.get("title", "Defender Alert"),
-                description=item.get("description"),
-                raw_payload=item,
-                is_simulated=False,
+            auth = MicrosoftAuth(
+                tenant_id=self.tenant_id,
+                client_id=self.client_id,
+                client_secret=self.client_secret,
+                resource="https://api.securitycenter.microsoft.com",
             )
-        except Exception:
-            return None
+            client = MicrosoftHttpClient(auth, timeout=self.request_timeout, max_retries=self.max_retries)
+            async with httpx.AsyncClient() as http:
+                await auth.get_token(http)
+                body: Dict[str, Any] = {"Query": query}
+                if timespan:
+                    body["timespan"] = timespan
+                resp = await client.request_with_retry(
+                    http, "POST", f"{self.BASE_URL}/api/advancedqueries/run"
+                )
+                if resp is None or resp.status_code >= 400:
+                    return []
+                data = resp.json()
+                return data.get("results", []) or []
+        except Exception:  # pragma: no cover - live path
+            return []
 
-    @staticmethod
-    def _defender_severity(severity_str: str) -> str:
-        """Map Microsoft Defender severity to SentinelForge severity."""
-        mapping = {
-            "High": "high",
-            "Medium": "medium",
-            "Low": "low",
-            "Informational": "informational",
-        }
-        return mapping.get(severity_str, "medium")
-
-    @staticmethod
-    def _parse_time(ts: Optional[str]) -> datetime:
-        """Parse an ISO 8601 timestamp."""
-        if not ts:
-            return datetime.now(timezone.utc)
+    async def list_endpoints(
+        self,
+        limit: int = 100,
+    ) -> List[Dict[str, Any]]:
+        """List Defender XDR endpoint devices (live mode only)."""
+        if not self.live_mode:
+            return []
+        if not all([self.tenant_id, self.client_id, self.client_secret]):
+            return []
         try:
-            if ts.endswith("Z"):
-                ts = ts[:-1] + "+00:00"
-            return datetime.fromisoformat(ts)
-        except (ValueError, AttributeError):
-            return datetime.now(timezone.utc)
+            auth = MicrosoftAuth(
+                tenant_id=self.tenant_id,
+                client_id=self.client_id,
+                client_secret=self.client_secret,
+                resource="https://api.securitycenter.microsoft.com",
+            )
+            client = MicrosoftHttpClient(auth, timeout=self.request_timeout, max_retries=self.max_retries)
+            async with httpx.AsyncClient() as http:
+                await auth.get_token(http)
+                url = f"{self.BASE_URL}/api/machines"
+                params: Dict[str, Any] = {"$top": min(limit, 200)}
+                resp = await client.request_with_retry(http, "GET", url, params=params)
+                if resp is None or resp.status_code >= 400:
+                    return []
+                data = resp.json()
+                return data.get("value", []) or []
+        except Exception:  # pragma: no cover - live path
+            return []
 
+    # ------------------------------------------------------------------
+    # Simulation
+    # ------------------------------------------------------------------
 
-# Global connector instance (simulation mode by default)
-defender_connector = MicrosoftDefenderXDRConnector(
-    name="microsoft_defender_xdr",
-    enabled=settings.ENABLE_DEFENDER,
-)
+    def _simulated_alerts(
+        self, limit: int = 100, since: Optional[datetime] = None
+    ) -> List[ConnectorAlert]:
+        """Generate clearly labeled synthetic Defender XDR alerts (no network calls)."""
+        now = _iso_now()
+        scenarios = [
+            {
+                "title": "Suspicious PowerShell command detected",
+                "severity": "high",
+                "description": "PowerShell process executed with encoded command on endpoint.",
+                "machine": "WKSTN-0042",
+            },
+            {
+                "title": "Malware prevented by Defender",
+                "severity": "medium",
+                "description": "Malicious file detected and quarantined by Microsoft Defender Antivirus.",
+                "machine": "SRV-FILE-01",
+            },
+            {
+                "title": "Potential credential dumping (LSASS access)",
+                "severity": "critical",
+                "description": "Process attempted to read LSASS memory on endpoint.",
+                "machine": "WKSTN-EXEC-01",
+            },
+            {
+                "title": "Ransomware behavior pattern detected",
+                "severity": "critical",
+                "description": "Rapid file encryption pattern consistent with ransomware.",
+                "machine": "SRV-DB-01",
+            },
+            {
+                "title": "Unauthorized application installed",
+                "severity": "low",
+                "description": "Non-catalog application installed on endpoint.",
+                "machine": "WKSTN-0019",
+            },
+        ]
+        alerts: List[ConnectorAlert] = []
+        for i, s in enumerate(scenarios[:limit]):
+            evt_time = now - timedelta(minutes=(limit - i) * 3)
+            if since and evt_time < since:
+                continue
+            alert_id = f"sim-defender-{i:04d}"
+            alerts.append(
+                ConnectorAlert(
+                    alert_id=alert_id,
+                    source="microsoft_defender_xdr",
+                    connector=self.name,
+                    event_time=evt_time,
+                    severity=s["severity"],
+                    title=s["title"],
+                    description=s["description"],
+                    raw={
+                        "id": alert_id,
+                        "title": s["title"],
+                        "description": s["description"],
+                        "severity": s["severity"],
+                        "alertCreationTime": evt_time.isoformat(),
+                        "machineName": s["machine"],
+                    },
+                    agent_id=f"dev-{i:04d}",
+                    agent_name=s["machine"],
+                    rule_id=None,
+                    simulated=True,
+                )
+            )
+        return alerts

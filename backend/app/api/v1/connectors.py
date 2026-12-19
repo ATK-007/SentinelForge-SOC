@@ -18,6 +18,8 @@ from fastapi import APIRouter, HTTPException, Query
 from app.api.router_factory import create_crud_router
 from app.crud.base import CRUDBase
 from app.connectors.base import BaseConnector
+from app.connectors.defender import MicrosoftDefenderXDRConnector
+from app.connectors.sentinel import MicrosoftSentinelConnector
 from app.connectors.sysmon import SysmonConnector
 from app.connectors.wazuh import WazuhConnector
 from app.models.connector import ConnectorHealth as ConnectorHealthModel
@@ -45,6 +47,12 @@ def _get_registry() -> Dict[str, BaseConnector]:
         _connector_registry["sysmon"] = SysmonConnector(
             name="sysmon-endpoints", live_mode=False, enabled=True,
             sample_logs_dir="sample-logs/sysmon",
+        )
+        _connector_registry["microsoft_sentinel"] = MicrosoftSentinelConnector(
+            name="microsoft-sentinel", live_mode=False, enabled=True
+        )
+        _connector_registry["microsoft_defender_xdr"] = MicrosoftDefenderXDRConnector(
+            name="microsoft-defender-xdr", live_mode=False, enabled=True
         )
     return _connector_registry
 

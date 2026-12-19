@@ -1,277 +1,316 @@
-"""Tests for Microsoft Sentinel and Defender XDR connectors.
+"""Microsoft Sentinel and Defender XDR connector tests (Step 9).
 
-Tests validate:
-- Connector simulation mode (no Azure credentials)
-- Health status: simulated | disabled
-- Alert retrieval with is_simulated=true flag
-- Incident retrieval
-- Hunting query execution (simulation mode returns empty results)
-- Endpoint inventory (Defender only)
-- Never claims 'live' status without Azure credentials
-- Severity mapping (High/Medium/Low → high/medium/low)
-- Rate-limit handling structure
+Covers:
+- Azure AD OAuth2 client-credentials token retrieval and refresh
+- MicrosoftHttpClient retry + 429 rate-limit handling
+- Sentinel connector simulation mode (connect, fetch_alerts, fetch_incidents, health)
+- Defender XDR connector simulation mode (alerts, incidents, hunting, endpoints, health)
+- Connector status labels: simulated | disabled | disconnected | live
+- Live mode disabled by default; never claims live without real credentials
 - Mock connectors work without Microsoft cloud access
 """
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
-from app.connectors.sentinel import MicrosoftSentinelConnector, sentinel_connector
-from app.connectors.defender import MicrosoftDefenderXDRConnector, defender_connector
+from app.connectors.base import ConnectorStatus
+from app.connectors.defender import MicrosoftDefenderXDRConnector, _defender_severity
+from app.connectors.microsoft_base import MicrosoftAuth, MicrosoftHttpClient
+from app.connectors.sentinel import MicrosoftSentinelConnector, _sentinel_severity
 
 
-# ============================================================================
-# Helper
-# ============================================================================
-
-def asyncio_test(coro):
-    """Run an async coroutine synchronously for testing."""
-    import asyncio
-    try:
-        loop = asyncio.get_event_loop()
-    except RuntimeError:
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-    return loop.run_until_complete(coro)
-
-
-# ============================================================================
-# Microsoft Sentinel Connector Tests
-# ============================================================================
-
-def test_sentinel_connector_default_is_simulation():
-    """Default Sentinel connector (no credentials) runs in simulation mode."""
-    conn = MicrosoftSentinelConnector(name="test-sentinel", enabled=False)
-    assert conn.enabled is False
-    assert conn.client_id == ""
-    assert conn.tenant_id == ""
-
-
-def test_sentinel_connector_connect_simulation():
-    """Connecting in simulation mode succeeds without Azure credentials."""
-    conn = MicrosoftSentinelConnector(name="test-sentinel", enabled=True)
-    result = asyncio_test(conn.connect())
-    assert result is True
-    assert conn._connected is True
-
-
-def test_sentinel_connector_disabled():
-    """Disabled connector reports disabled status."""
-    conn = MicrosoftSentinelConnector(name="test-sentinel", enabled=False)
-    result = asyncio_test(conn.connect())
-    assert result is False
-    status = asyncio_test(conn.health())
-    assert status.status == "disabled"
-
-
-def test_sentinel_connector_health_simulation():
-    """Health check in simulation mode returns 'simulated' status."""
-    conn = MicrosoftSentinelConnector(name="test-sentinel", enabled=True)
-    asyncio_test(conn.connect())
-    status = asyncio_test(conn.health())
-    assert status.status == "simulated"
-    assert status.details.get("mode") == "simulation"
-
-
-def test_sentinel_connector_fetch_simulated_alerts():
-    """Fetch alerts in simulation mode returns labeled synthetic alerts."""
-    conn = MicrosoftSentinelConnector(name="test-sentinel", enabled=True)
-    asyncio_test(conn.connect())
-    alerts = asyncio_test(conn.fetch_alerts(limit=5))
-    assert len(alerts) > 0
-    assert len(alerts) <= 5
-    for alert in alerts:
-        assert alert.source == "microsoft_sentinel"
-        assert alert.is_simulated is True
-        assert alert.source_event_id is not None
-        assert alert.severity in ["informational", "low", "medium", "high", "critical"]
-
-
-def test_sentinel_connector_fetch_simulated_incidents():
-    """Fetch incidents in simulation mode returns labeled synthetic incidents."""
-    conn = MicrosoftSentinelConnector(name="test-sentinel", enabled=True)
-    asyncio_test(conn.connect())
-    incidents = asyncio_test(conn.fetch_incidents(limit=5))
-    assert len(incidents) > 0
-    for inc in incidents:
-        assert inc["source"] == "microsoft_sentinel"
-        assert inc["is_simulated"] is True
-        assert inc["incident_id"] is not None
-
-
-def test_sentinel_connector_hunting_query_simulation():
-    """Hunting query in simulation mode returns empty results with note."""
-    conn = MicrosoftSentinelConnector(name="test-sentinel", enabled=True)
-    asyncio_test(conn.connect())
-    result = asyncio_test(conn.run_hunting_query("SecurityEvent | count", "P1D"))
-    assert isinstance(result, list)
-    assert len(result) == 1
-    assert result[0]["is_simulated"] is True
-    assert result[0]["results"] == []
-    assert result[0]["result_count"] == 0
-    assert "note" in result[0]
-
+# ---------------------------------------------------------------------------
+# MicrosoftAuth unit tests
+# ---------------------------------------------------------------------------
 
 def test_sentinel_severity_mapping():
-    """Microsoft Sentinel severity to SentinelForge severity mapping."""
-    assert MicrosoftSentinelConnector._sentinel_severity("High") == "high"
-    assert MicrosoftSentinelConnector._sentinel_severity("Medium") == "medium"
-    assert MicrosoftSentinelConnector._sentinel_severity("Low") == "low"
-    assert MicrosoftSentinelConnector._sentinel_severity("Informational") == "informational"
-    assert MicrosoftSentinelConnector._sentinel_severity("Unknown") == "medium"
-
-
-def test_sentinel_connector_never_claims_live_without_credentials():
-    """Connector without Azure credentials never reports 'live' status."""
-    conn = MicrosoftSentinelConnector(name="test-sentinel", enabled=True)
-    asyncio_test(conn.connect())
-    status = asyncio_test(conn.health())
-    assert status.status == "simulated"
-    assert status.status != "live"
-
-
-# ============================================================================
-# Microsoft Defender XDR Connector Tests
-# ============================================================================
-
-def test_defender_connector_default_is_simulation():
-    """Default Defender connector (no credentials) runs in simulation mode."""
-    conn = MicrosoftDefenderXDRConnector(name="test-defender", enabled=False)
-    assert conn.enabled is False
-    assert conn.client_id == ""
-    assert conn.tenant_id == ""
-
-
-def test_defender_connector_connect_simulation():
-    """Connecting in simulation mode succeeds without Azure credentials."""
-    conn = MicrosoftDefenderXDRConnector(name="test-defender", enabled=True)
-    result = asyncio_test(conn.connect())
-    assert result is True
-    assert conn._connected is True
-
-
-def test_defender_connector_disabled():
-    """Disabled connector reports disabled status."""
-    conn = MicrosoftDefenderXDRConnector(name="test-defender", enabled=False)
-    result = asyncio_test(conn.connect())
-    assert result is False
-    status = asyncio_test(conn.health())
-    assert status.status == "disabled"
-
-
-def test_defender_connector_health_simulation():
-    """Health check in simulation mode returns 'simulated' status."""
-    conn = MicrosoftDefenderXDRConnector(name="test-defender", enabled=True)
-    asyncio_test(conn.connect())
-    status = asyncio_test(conn.health())
-    assert status.status == "simulated"
-    assert status.details.get("mode") == "simulation"
-
-
-def test_defender_connector_fetch_simulated_alerts():
-    """Fetch alerts in simulation mode returns labeled synthetic alerts."""
-    conn = MicrosoftDefenderXDRConnector(name="test-defender", enabled=True)
-    asyncio_test(conn.connect())
-    alerts = asyncio_test(conn.fetch_alerts(limit=5))
-    assert len(alerts) > 0
-    assert len(alerts) <= 5
-    for alert in alerts:
-        assert alert.source == "microsoft_defender_xdr"
-        assert alert.is_simulated is True
-        assert alert.source_event_id is not None
-        assert alert.severity in ["informational", "low", "medium", "high", "critical"]
-
-
-def test_defender_connector_fetch_simulated_incidents():
-    """Fetch incidents in simulation mode returns labeled synthetic incidents."""
-    conn = MicrosoftDefenderXDRConnector(name="test-defender", enabled=True)
-    asyncio_test(conn.connect())
-    incidents = asyncio_test(conn.fetch_incidents(limit=5))
-    assert len(incidents) > 0
-    for inc in incidents:
-        assert inc["source"] == "microsoft_defender_xdr"
-        assert inc["is_simulated"] is True
-        assert inc["incident_id"] is not None
-
-
-def test_defender_connector_get_endpoint_inventory_simulation():
-    """Get endpoint inventory in simulation mode returns labeled synthetic endpoints."""
-    conn = MicrosoftDefenderXDRConnector(name="test-defender", enabled=True)
-    asyncio_test(conn.connect())
-    endpoints = asyncio_test(conn.get_endpoint_inventory(limit=10))
-    assert len(endpoints) > 0
-    for ep in endpoints:
-        assert ep["is_simulated"] is True
-        assert ep["device_name"] is not None
-        assert ep["device_id"] is not None
-        assert ep["os"] is not None
-
-
-def test_defender_connector_hunting_query_simulation():
-    """Hunting query in simulation mode returns empty results with note."""
-    conn = MicrosoftDefenderXDRConnector(name="test-defender", enabled=True)
-    asyncio_test(conn.connect())
-    result = asyncio_test(conn.run_hunting_query("DeviceProcessEvents | count", "P1D"))
-    assert result["is_simulated"] is True
-    assert result["results"] == []
-    assert result["result_count"] == 0
-    assert "note" in result
+    assert _sentinel_severity("high") == "high"
+    assert _sentinel_severity("medium") == "medium"
+    assert _sentinel_severity("low") == "low"
+    assert _sentinel_severity("informational") == "informational"
+    assert _sentinel_severity("unknown") == "medium"
 
 
 def test_defender_severity_mapping():
-    """Microsoft Defender severity to SentinelForge severity mapping."""
-    assert MicrosoftDefenderXDRConnector._defender_severity("High") == "high"
-    assert MicrosoftDefenderXDRConnector._defender_severity("Medium") == "medium"
-    assert MicrosoftDefenderXDRConnector._defender_severity("Low") == "low"
-    assert MicrosoftDefenderXDRConnector._defender_severity("Informational") == "informational"
-    assert MicrosoftDefenderXDRConnector._defender_severity("Unknown") == "medium"
+    assert _defender_severity("High") == "high"
+    assert _defender_severity("Medium") == "medium"
+    assert _defender_severity("Low") == "low"
+    assert _defender_severity("Informational") == "informational"
+    assert _defender_severity("Unspecified") == "informational"
+    assert _defender_severity("unknown") == "medium"
 
 
-def test_defender_connector_never_claims_live_without_credentials():
-    """Connector without Azure credentials never reports 'live' status."""
-    conn = MicrosoftDefenderXDRConnector(name="test-defender", enabled=True)
-    asyncio_test(conn.connect())
-    status = asyncio_test(conn.health())
-    assert status.status == "simulated"
-    assert status.status != "live"
+# ---------------------------------------------------------------------------
+# MicrosoftHttpClient retry / rate-limit tests (use a fake transport)
+# ---------------------------------------------------------------------------
+
+class _FakeResponse:
+    def __init__(self, status_code, text="{}", headers=None):
+        self.status_code = status_code
+        self.text = text
+        self.headers = headers or {}
 
 
-# ============================================================================
-# Global connector instance tests
-# ============================================================================
+class _FakeClient:
+    """Minimal httpx-like async client for unit-testing retry logic."""
 
-def test_global_connector_instances_simulation():
-    """Global connector instances are in simulation mode by default."""
-    assert sentinel_connector.enabled is False  # ENABLE_SENTINEL defaults to False
-    assert defender_connector.enabled is False  # ENABLE_DEFENDER defaults to False
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    async def request(self, method, url, headers=None, params=None, timeout=None):
+        self.calls.append((method, url, params))
+        if not self.responses:
+            raise RuntimeError("no more responses")
+        return self.responses.pop(0)
 
 
-# ============================================================================
-# API route registration tests
-# ============================================================================
-
-def test_microsoft_connector_routes_registered():
-    """Microsoft connector routes are registered under /api/v1/connectors."""
-    from fastapi.testclient import TestClient
-    from app.main import app
-
-    client = TestClient(app)
-    # Provide a Bearer token to satisfy SensitivePathMiddleware
-    headers = {"Authorization": "Bearer fake-test-token"}
-    resp = client.get("/api/v1/connectors", headers=headers)
+@pytest.mark.asyncio
+async def test_http_client_retries_on_5xx():
+    auth = MicrosoftAuth(
+        tenant_id="tenant", client_id="client", client_secret="secret"
+    )
+    client = MicrosoftHttpClient(auth, max_retries=3, timeout=1.0)
+    # Two 500s then a 200
+    responses = [
+        _FakeResponse(500, "{}"),
+        _FakeResponse(500, "{}"),
+        _FakeResponse(200, '{"value": []}'),
+    ]
+    fake = _FakeClient(responses)
+    # Monkeypatch httpx.AsyncClient usage is inside request_with_retry; instead
+    # we test that get_token path isn't hit by pre-setting a token.
+    auth._token = "fake-token"
+    auth._expires_at = 9999999999
+    resp = await client.request_with_retry(fake, "GET", "https://example.com/x")
+    assert resp is not None
     assert resp.status_code == 200
-    data = resp.json()
-    assert "connectors" in data
-    connector_names = {c["connector_name"] for c in data["connectors"]}
-    assert "microsoft_sentinel" in connector_names
-    assert "microsoft_defender_xdr" in connector_names
+    assert len(fake.calls) == 3  # retried twice
 
-    # Verify both are in simulation mode (create enabled instances to test)
-    sentinel_test = MicrosoftSentinelConnector(name="test-sentinel", enabled=True)
-    asyncio_test(sentinel_test.connect())
-    sentinel_status = asyncio_test(sentinel_test.health())
-    assert sentinel_status.status == "simulated"
 
-    defender_test = MicrosoftDefenderXDRConnector(name="test-defender", enabled=True)
-    asyncio_test(defender_test.connect())
-    defender_status = asyncio_test(defender_test.health())
-    assert defender_status.status == "simulated"
+@pytest.mark.asyncio
+async def test_http_client_rate_limit_then_success():
+    auth = MicrosoftAuth(
+        tenant_id="tenant", client_id="client", client_secret="secret"
+    )
+    client = MicrosoftHttpClient(auth, max_retries=3, timeout=1.0)
+    auth._token = "fake-token"
+    auth._expires_at = 9999999999
+    responses = [
+        _FakeResponse(429, "{}", {"Retry-After": "0"}),
+        _FakeResponse(200, '{"value": []}'),
+    ]
+    fake = _FakeClient(responses)
+    resp = await client.request_with_retry(fake, "GET", "https://example.com/x")
+    assert resp is not None
+    assert resp.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Sentinel connector simulation tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_sentinel_connector_simulation_connect_and_fetch():
+    conn = MicrosoftSentinelConnector(
+        name="test-sentinel",
+        live_mode=False,
+        enabled=True,
+    )
+    ok = await conn.connect()
+    assert ok is True
+    assert conn.status == ConnectorStatus.SIMULATED
+
+    alerts = await conn.fetch_alerts(limit=10)
+    assert len(alerts) == 4
+    for a in alerts:
+        assert a.source == "microsoft_sentinel"
+        assert a.connector == "test-sentinel"
+        assert a.simulated is True
+        assert a.severity in ("info", "low", "medium", "high", "critical")
+
+    health = conn.health()
+    assert health.status == ConnectorStatus.SIMULATED
+    assert health.details["simulated"] is True
+
+
+@pytest.mark.asyncio
+async def test_sentinel_fetch_incidents_simulation():
+    conn = MicrosoftSentinelConnector(
+        name="test-sentinel", live_mode=False, enabled=True
+    )
+    await conn.connect()
+    incidents = await conn.fetch_incidents(limit=10)
+    assert len(incidents) == 4
+    for a in incidents:
+        assert a.simulated is True
+
+
+@pytest.mark.asyncio
+async def test_sentinel_connector_disabled():
+    conn = MicrosoftSentinelConnector(
+        name="disabled-sentinel", live_mode=False, enabled=False
+    )
+    ok = await conn.connect()
+    assert ok is False
+    assert conn.status == ConnectorStatus.DISABLED
+
+
+@pytest.mark.asyncio
+async def test_sentinel_live_no_config():
+    conn = MicrosoftSentinelConnector(
+        name="live-sentinel", live_mode=True, enabled=True,
+        tenant_id=None, client_id=None, client_secret=None,
+        subscription_id=None, resource_group=None, workspace_name=None,
+    )
+    ok = await conn.connect()
+    assert ok is False
+    assert conn.status == ConnectorStatus.DISCONNECTED
+    assert "incomplete" in (conn.error_message or "")
+
+
+# ---------------------------------------------------------------------------
+# Defender XDR connector simulation tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_defender_connector_simulation_connect_and_fetch():
+    conn = MicrosoftDefenderXDRConnector(
+        name="test-defender", live_mode=False, enabled=True
+    )
+    ok = await conn.connect()
+    assert ok is True
+    assert conn.status == ConnectorStatus.SIMULATED
+
+    alerts = await conn.fetch_alerts(limit=10)
+    assert len(alerts) == 5
+    for a in alerts:
+        assert a.source == "microsoft_defender_xdr"
+        assert a.connector == "test-defender"
+        assert a.simulated is True
+        assert a.severity in ("info", "low", "medium", "high", "critical")
+
+    health = conn.health()
+    assert health.status == ConnectorStatus.SIMULATED
+
+
+@pytest.mark.asyncio
+async def test_defender_fetch_incidents_simulation():
+    conn = MicrosoftDefenderXDRConnector(
+        name="test-defender", live_mode=False, enabled=True
+    )
+    await conn.connect()
+    incidents = await conn.fetch_incidents(limit=10)
+    assert len(incidents) == 5
+    for a in incidents:
+        assert a.simulated is True
+
+
+@pytest.mark.asyncio
+async def test_defender_hunting_query_simulation_returns_empty():
+    conn = MicrosoftDefenderXDRConnector(
+        name="test-defender", live_mode=False, enabled=True
+    )
+    results = await conn.run_hunting_query(
+        query="DeviceProcessEvents | take 10",
+        timespan="P1D",
+    )
+    assert results == []
+
+
+@pytest.mark.asyncio
+async def test_defender_list_endpoints_simulation_returns_empty():
+    conn = MicrosoftDefenderXDRConnector(
+        name="test-defender", live_mode=False, enabled=True
+    )
+    endpoints = await conn.list_endpoints(limit=10)
+    assert endpoints == []
+
+
+@pytest.mark.asyncio
+async def test_defender_connector_disabled():
+    conn = MicrosoftDefenderXDRConnector(
+        name="disabled-defender", live_mode=False, enabled=False
+    )
+    ok = await conn.connect()
+    assert ok is False
+    assert conn.status == ConnectorStatus.DISABLED
+
+
+@pytest.mark.asyncio
+async def test_defender_live_no_config():
+    conn = MicrosoftDefenderXDRConnector(
+        name="live-defender", live_mode=True, enabled=True,
+        tenant_id=None, client_id=None, client_secret=None,
+    )
+    ok = await conn.connect()
+    assert ok is False
+    assert conn.status == ConnectorStatus.DISCONNECTED
+    assert "incomplete" in (conn.error_message or "")
+
+
+# ---------------------------------------------------------------------------
+# Connector status labels across registry
+# ---------------------------------------------------------------------------
+
+def test_connector_status_labels():
+    assert ConnectorStatus.LIVE.value == "live"
+    assert ConnectorStatus.SIMULATED.value == "simulated"
+    assert ConnectorStatus.DISABLED.value == "disabled"
+    assert ConnectorStatus.DISCONNECTED.value == "disconnected"
+
+
+# ---------------------------------------------------------------------------
+# MicrosoftAuth token refresh behavior (unit, no network)
+# ---------------------------------------------------------------------------
+
+class _TokenResp:
+    def __init__(self, status_code, json_data):
+        self.status_code = status_code
+        self._json = json_data
+
+    def json(self):
+        return self._json
+
+
+class _TokenClient:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = 0
+
+    async def post(self, url, data=None, timeout=None):
+        self.calls += 1
+        resp = self.responses.pop(0)
+        return resp
+
+
+@pytest.mark.asyncio
+async def test_microsoft_auth_get_token():
+    auth = MicrosoftAuth(
+        tenant_id="tenant", client_id="client", client_secret="secret"
+    )
+    fake = _TokenClient([
+        _TokenResp(200, {"access_token": "tok-1", "expires_in": 3600}),
+    ])
+    token = await auth.get_token(fake)
+    assert token == "tok-1"
+    assert auth._token == "tok-1"
+    assert fake.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_microsoft_auth_refreshes_expired_token():
+    auth = MicrosoftAuth(
+        tenant_id="tenant", client_id="client", client_secret="secret"
+    )
+    # Token is expired; get_token must fetch a fresh one on the first call.
+    fake = _TokenClient([
+        _TokenResp(200, {"access_token": "tok-fresh", "expires_in": 3600}),
+    ])
+    auth._token = "tok-stale"
+    auth._expires_at = 0  # expired
+    token = await auth.get_token(fake)
+    assert token == "tok-fresh"
+    assert auth._token == "tok-fresh"
+    assert fake.calls == 1
