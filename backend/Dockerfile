@@ -1,37 +1,36 @@
-# SentinelForge backend Dockerfile
-# Multi-stage not needed for dev; optimized for local macOS development.
-FROM python:3.12-slim
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+# syntax=docker/dockerfile:1
+FROM python:3.12-slim AS builder
 
 WORKDIR /app
 
-# System dependencies (minimal; avoid unnecessary packages)
+# Install build dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential \
-        libpq-dev \
-        curl \
+    build-essential \
+    libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
 COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir -r requirements.txt
 
-# Copy application code
-COPY ./app ./app
-COPY ./alembic.ini ./alembic.ini 2>/dev/null || true
-COPY ./alembic ./alembic 2>/dev/null || true
+FROM python:3.12-slim AS runtime
 
-# Non-root user for security
-RUN useradd --create-home --shell /bin/bash sentinelforge && \
-    chown -R sentinelforge:sentinelforge /app
-USER sentinelforge
+WORKDIR /app
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8000/health || exit 1
+# Runtime dependencies only
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq5 \
+    curl \
+    && rm -rf /var/lib/apt/lists/ \
+    && useradd --create-home --uid 1000 appuser
+
+COPY --from=builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
+COPY --from=builder /usr/local/bin /usr/local/bin
+
+COPY ./app /app/app
+
+USER appuser
 
 EXPOSE 8000
 

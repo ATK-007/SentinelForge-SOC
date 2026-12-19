@@ -1,38 +1,29 @@
-"""Database session and dependency management."""
+"""Database session management using SQLAlchemy async."""
 
 from typing import AsyncGenerator
 
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
-from sqlalchemy.orm import declarative_base
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
-from app.core.config import get_settings, Settings
+from app.core.config import settings
 
-settings = get_settings()
-
-# Create async engine
 engine = create_async_engine(
     settings.DATABASE_URL,
     echo=settings.DEBUG,
     pool_pre_ping=True,
 )
 
-# Async session factory
-async_session_factory = async_sessionmaker(
-    engine, class_=AsyncSession, expire_on_commit=False
+AsyncSessionLocal = async_sessionmaker(
+    bind=engine,
+    class_=AsyncSession,
+    expire_on_commit=False,
 )
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
-    """FastAPI dependency that provides an async SQLAlchemy session."""
-    async with async_session_factory() as session:
-        try:
-            yield session
-        finally:
-            await session.close()
-
-
-async def init_db() -> None:
-    """Initialize database tables (dev convenience; Alembic is authoritative)."""
-    from app.models.base import Base
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    """Yield a database session and ensure it is closed after use."""
+    async with AsyncSessionLocal() as session:
+        yield session

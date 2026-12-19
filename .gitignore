@@ -1,11 +1,12 @@
-# SentinelForge — .gitignore
-# Never commit secrets, credentials, or local environment files.
+# SentinelForge - Git ignore
 
-# Environment variables (secrets)
+# Environment & secrets
 .env
 .env.local
 .env.*.local
-*.env
+secrets/
+*.key
+*.pem
 
 # Python
 __pycache__/
@@ -14,57 +15,57 @@ __pycache__/
 *.so
 .Python
 venv/
-venv3/
-.venv/
 env/
-.env
+.venv/
 pip-log.txt
 pip-delete-this-directory.txt
 .tox/
 .coverage
-.coverage.*
-.cache
-nosetests.xml
 coverage.xml
-*.cover
-*.log
-.git
-.mypy_cache/
+htmlcov/
 .pytest_cache/
+.mypy_cache/
+*.egg-info/
+*.egg
+dist/
+build/
 
-# Node / frontend
+# Node
 node_modules/
-.next/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-store/
+.turbo/
 dist/
 build/
 *.tsbuildinfo
-.turbo/
+next/
+nuxt/
 
-# IDE / OS
-.vscode/
+# Docker
+.dockerignore  # kept in repo; ignore builds only
+.docker/
+
+# IDE
 .idea/
+.vscode/
 *.swp
 *.swo
+*~
 .DS_Store
 Thumbs.db
 
-# Docker
-
-# Logs (never commit private logs)
-logs/
+# Logs
 *.log
-
-# Screenshots generated for demo (optional — keep in repo if committed intentionally)
-# screenshots/
-
-# Uploads / evidence
-uploads/
-evidence/
-
-# Large generated artifacts
-*.pdf
-*.zip
-*.tar.gz
+logs/
+reports/*.log
 
 # OS
-.DS_Store
+.Spotlight-V100
+.Trashes
+
+# Misc
+*.zip
+*.tar.gz
+*.rar

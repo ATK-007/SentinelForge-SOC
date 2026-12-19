@@ -1,63 +1,9 @@
-# SentinelForge — Docker Compose
-#
-# Profiles:
-#   simulation (default): db, redis, backend, worker
-#   with-frontend: frontend dev server
-#   lab: wazuh, suricata (resource-intensive, Local Lab Mode only)
-#
-# Usage:
-#   docker compose up                 # simulation profile
-#   docker compose --profile with-frontend up
-#   docker compose --profile lab up   # Local Lab Mode (8 GB Mac: use with care)
-
-name: sentinelforge
+version: "3.8"
 
 services:
-  # ---------------------------------------------------------------
-  # PostgreSQL — primary database
-  # ---------------------------------------------------------------
-  db:
-    image: postgres:16-alpine
-    container_name: sentinelforge-db
-    environment:
-      POSTGRES_USER: sentinelforge
-      POSTGRES_PASSWORD: sentinelforge
-      POSTGRES_DB: sentinelforge
-    volumes:
-      - sentinelforge-db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sentinelforge -d sentinelforge"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    ports:
-      - "5432:5432"
-    networks:
-      - sentinelforge
-    # Non-root not enforced by postgres image; data volume persists.
-
-  # ---------------------------------------------------------------
-  # Redis — cache + Celery broker
-  # ---------------------------------------------------------------
-  redis:
-    image: redis:7-alpine
-    container_name: sentinelforge-redis
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
-    volumes:
-      - sentinelforge-redis-data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    ports:
-      - "6379:6379"
-    networks:
-      - sentinelforge
-
-  # ---------------------------------------------------------------
-  # Backend — FastAPI application
-  # ---------------------------------------------------------------
+  # ============================================================
+  # Backend API (FastAPI)
+  # ============================================================
   backend:
     build:
       context: ./backend
@@ -68,132 +14,155 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
     environment:
-      - ENVIRONMENT=development
-      - DEBUG=true
-      - SENTINELFORGE_MODE=simulation
       - DATABASE_URL=postgresql+asyncpg://sentinelforge:sentinelforge@db:5432/sentinelforge
+      - DATABASE_SYNC_URL=postgresql+psycopg2://sentinelforge:sentinelforge@db:5432/sentinelforge
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
-      - SECRET_KEY=${SECRET_KEY:-dev-secret-change-me}
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-dev-jwt-secret-change-me}
-      - SIMULATION_MODE=true
-      - SIMULATION_SEED=42
-      - ENABLED_CONNECTORS=
-    ports:
-      - "8000:8000"
     volumes:
-      - ./backend:/app  # live-reload for development
+      - ./backend:/app:ro
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/db')"]
       interval: 15s
       timeout: 5s
       retries: 10
-      start_period: 15s
-    networks:
-      - sentinelforge
+      start_period: 10s
+    profiles: ["core", "simulation", "local_lab", "enterprise_cloud"]
 
-  # ---------------------------------------------------------------
-  # Worker — Celery background worker
-  # ---------------------------------------------------------------
-  worker:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: sentinelforge-worker
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    environment:
-      - ENVIRONMENT=development
-      - DEBUG=true
-      - SENTINELFORGE_MODE=simulation
-      - DATABASE_URL=postgresql+asyncpg://sentinelforge:sentinelforge@db:5432/sentinelforge
-      - REDIS_URL=redis://redis:6379/0
-      - CELERY_BROKER_URL=redis://redis:6379/1
-      - CELERY_RESULT_BACKEND=redis://redis:6379/2
-      - SECRET_KEY=${SECRET_KEY:-dev-secret-change-me}
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-dev-jwt-secret-change-me}
-      - SIMULATION_MODE=true
-      - SIMULATION_SEED=42
-    volumes:
-      - ./backend:/app
-    command: >
-      sh -c "pip install celery[redis] 2>/dev/null; celery -A app.workers.celery_app worker --loglevel=info"
-    networks:
-      - sentinelforge
-
-  # ---------------------------------------------------------------
-  # Frontend — React dev server (optional profile)
-  # ---------------------------------------------------------------
+  # ============================================================
+  # Frontend (React dev server)
+  # ============================================================
   frontend:
-    profiles:
-      - with-frontend
     build:
       context: ./frontend
       dockerfile: Dockerfile
     container_name: sentinelforge-frontend
     depends_on:
       - backend
+    ports:
+      - "3000:3000"
     environment:
       - VITE_API_BASE=http://localhost:8000
-    ports:
-      - "5173:5173"
     volumes:
-      - ./frontend:/app
-      - frontend-node-modules:/app/node_modules
-    command: sh -c "npm install && npm run dev"
-    networks:
-      - sentinelforge
+      - ./frontend:/app:ro
+      - frontend_node_modules:/app/node_modules
+    profiles: ["core", "simulation", "local_lab", "enterprise_cloud"]
 
-  # ---------------------------------------------------------------
-  # Wazuh — Local Lab Mode only (resource-intensive)
-  # ---------------------------------------------------------------
+  # ============================================================
+  # PostgreSQL (primary database)
+  # ============================================================
+  db:
+    image: postgres:15-alpine
+    container_name: sentinelforge-db
+    environment:
+      POSTGRES_USER: sentinelforge
+      POSTGRES_PASSWORD: sentinelforge
+      POSTGRES_DB: sentinelforge
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sentinelforge -d sentinelforge"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    profiles: ["core", "simulation", "local_lab", "enterprise_cloud"]
+
+  # ============================================================
+  # Redis (cache + Celery broker)
+  # ============================================================
+  redis:
+    image: redis:7-alpine
+    container_name: sentinelforge-redis
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    profiles: ["core", "simulation", "local_lab", "enterprise_cloud"]
+
+  # ============================================================
+  # Celery worker (background jobs)
+  # ============================================================
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sentinelforge-worker
+    command: celery -A app.workers.celery_app worker --loglevel=info
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://sentinelforge:sentinelforge@db:5432/sentinelforge
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://redis:6379/2
+    volumes:
+      - ./backend:/app:ro
+    profiles: ["worker", "simulation", "local_lab", "enterprise_cloud"]
+
+  # ============================================================
+  # OPTIONAL: Wazuh (Local Lab / Enterprise Cloud only)
+  # Resource-intensive. NOT started by default.
+  # ============================================================
   wazuh:
-    profiles:
-      - lab
-    image: wazuh/wazuh:4.8.0
+    image: wazuh/wazuh:4.8
     container_name: sentinelforge-wazuh
     environment:
-      - WAZUH_MANAGER_URL=https://wazuh:55000
-    ports:
-      - "55000:55000"
-      - "1514:1514/udp"
-      - "1515:1515/tcp"
-    networks:
-      - sentinelforge
+      - WAZUH_MANAGER_URL=wazuh-manager
+    profiles: ["local_lab", "enterprise_cloud"]
 
-  # ---------------------------------------------------------------
-  # Suricata — Local Lab Mode only (resource-intensive)
-  # ---------------------------------------------------------------
+  # ============================================================
+  # OPTIONAL: Suricata (Local Lab only)
+  # Requires privileged network access. NOT started by default.
+  # ============================================================
   suricata:
-    profiles:
-      - lab
     image: jasonish/suricata:latest
     container_name: sentinelforge-suricata
-    command: ["suricata", "-c", "/etc/suricata/suricata.yaml", "--af-packet=eth0"]
     cap_add:
       - NET_ADMIN
       - NET_RAW
+    profiles: ["local_lab"]
+
+  # ============================================================
+  # OPTIONAL: Grafana (visualization, optional)
+  # ============================================================
+  grafana:
+    image: grafana/grafana:latest
+    container_name: sentinelforge-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
     volumes:
-      - ./sample-logs:/var/log/suricata:ro
-    networks:
-      - sentinelforge
+      - grafana_data:/var/lib/grafana
+    profiles: ["monitoring"]
 
-# ---------------------------------------------------------------
-# Volumes
-# ---------------------------------------------------------------
-volumes:
-  sentinelforge-db-data:
-  sentinelforge-redis-data:
-  frontend-node-modules:
-
-# ---------------------------------------------------------------
-# Networks
-# ---------------------------------------------------------------
 networks:
-  sentinelforge:
-    driver: bridge
+  default:
+    name: sentinelforge
+
+volumes:
+  db_data:
+  redis_data:
+  grafana_data:
+  frontend_node_modules:

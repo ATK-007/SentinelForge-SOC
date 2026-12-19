@@ -11,11 +11,9 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
-    host: true,
-  },
-  test: {
-    environment: "jsdom",
-    setupFiles: "./src/tests/setup.ts",
+    port: 3000,
+    proxy: {
+      "/api": "http://127.0.0.1:8000",
+    },
   },
 });

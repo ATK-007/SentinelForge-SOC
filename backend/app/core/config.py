@@ -1,77 +1,67 @@
-"""Application configuration loaded from environment variables.
+"""Application configuration using pydantic-settings.
 
-Never hardcode secrets. All values come from environment variables with
-safe defaults for local development / Simulation Mode.
+All configuration is sourced from environment variables. Never hardcode secrets.
+Copy .env.example to .env and fill in values for your environment.
 """
 
 from functools import lru_cache
 from typing import List, Optional
 
-from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    # Application
+    # --- Application ---
     APP_NAME: str = "SentinelForge"
-    APP_VERSION: str = "1.0.0-dev"
-    ENVIRONMENT: str = Field(default="development", description="development|staging|production")
-    DEBUG: bool = Field(default=False)
-    SENTINELFORGE_MODE: str = Field(
-        default="simulation",
-        description="simulation|local_lab|enterprise_cloud",
-    )
+    APP_VERSION: str = "1.0.0"
+    DEBUG: bool = False
+    ENVIRONMENT: str = "simulation"  # simulation | local_lab | enterprise_cloud
 
-    # API
-    API_V1_STR: str = "/api/v1"
-    BACKEND_CORS_ORIGINS: List[str] = Field(default=["http://localhost:5173", "http://localhost:3000"])
+    # --- Server ---
+    HOST: str = "127.0.0.1"
+    PORT: int = 8000
 
-    # Security (never commit real values; see .env.example)
-    SECRET_KEY: str = Field(default="dev-secret-change-me", description="JWT signing key")
-    JWT_SECRET_KEY: str = Field(default="dev-jwt-secret-change-me", description="JWT secret")
-    JWT_ALGORITHM: str = Field(default="HS256")
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = Field(default=30)
-    REFRESH_TOKEN_EXPIRE_DAYS: int = Field(default=7)
+    # --- Security ---
+    SECRET_KEY: str = "change-me-in-production"
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # Database
-    DATABASE_URL: str = Field(
-        default="postgresql+asyncpg://sentinelforge:sentinelforge@localhost:5432/sentinelforge",
-        description="SQLAlchemy async database URL",
-    )
-    DATABASE_TEST_URL: Optional[str] = Field(default=None)
+    # CORS
+    BACKEND_CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
-    # Redis / Celery
-    REDIS_URL: str = Field(default="redis://localhost:6379/0")
-    CELERY_BROKER_URL: str = Field(default="redis://localhost:6379/1")
-    CELERY_RESULT_BACKEND: str = Field(default="redis://localhost:6379/2")
+    # --- Database ---
+    DATABASE_URL: str = "postgresql+asyncpg://sentinelforge:sentinelforge@localhost:5432/sentinelforge"
+    DATABASE_SYNC_URL: str = "postgresql+psycopg2://sentinelforge:sentinelforge@localhost:5432/sentinelforge"
 
-    # Simulation / demo
-    SIMULATION_MODE: bool = Field(default=True)
-    SIMULATION_EVENTS_PER_MINUTE: int = Field(default=60)
-    SIMULATION_SEED: Optional[int] = Field(default=42)
+    # --- Redis / Celery ---
+    REDIS_URL: str = "redis://localhost:6379/0"
+    CELERY_BROKER_URL: str = "redis://localhost:6379/1"
+    CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
 
-    # Optional external integrations (disabled by default)
-    ENABLED_CONNECTORS: str = Field(default="")
-    ENABLE_WAZUH: bool = Field(default=False)
-    ENABLE_SENTINEL: bool = Field(default=False)
-    ENABLE_DEFENDER: bool = Field(default=False)
-    ENABLE_SURICATA: bool = Field(default=False)
-    ENABLE_ZEEK: bool = Field(default=False)
-    ENABLE_SYSMON: bool = Field(default=False)
-    ENABLE_FIREWALL: bool = Field(default=False)
-    ENABLE_VIRUSTOTAL: bool = Field(default=False)
-    ENABLE_ABUSEIPDB: bool = Field(default=False)
-    ENABLE_MISP: bool = Field(default=False)
+    # --- Optional integrations (disabled by default) ---
+    WAZUH_API_URL: Optional[str] = None
+    WAZUH_API_KEY: Optional[str] = None
+    MICROSOFT_CLIENT_ID: Optional[str] = None
+    MICROSOFT_CLIENT_SECRET: Optional[str] = None
+    MICROSOFT_TENANT_ID: Optional[str] = None
+    VIRUSTOTAL_API_KEY: Optional[str] = None
+    ABUSEIPDB_API_KEY: Optional[str] = None
+    MISP_URL: Optional[str] = None
+    MISP_API_KEY: Optional[str] = None
+    NVIDIA_API_KEY: Optional[str] = None
+    NVIDIA_API_BASE_URL: Optional[str] = "https://integrate.api.nvidia.com/v1"
 
-    # Threat intelligence (optional, credentials never committed)
-    VIRUSTOTAL_API_KEY: Optional[str] = Field(default=None)
-    ABUSEIPDB_API_KEY: Optional[str] = Field(default=None)
-    MISP_URL: Optional[str] = Field(default=None)
-    MISP_API_KEY: Optional[str] = Field(default=None)
+    # --- Feature flags ---
+    SIMULATION_MODE: bool = True
+    LIVE_CONNECTORS_ENABLED: bool = False
+    AI_COPILOT_ENABLED: bool = False
+    NETWORK_MONITORING_ENABLED: bool = False
 
-    # NVIDIA AI (optional)
-    NVIDIA_API_KEY: Optional[str] = Field(default=None)
-    NVIDIA_BASE_URL: Optional[str] = Field(default=None)
+    # --- Data retention (days) ---
+    EVENT_RETENTION_DAYS: int = 90
+    INCIDENT_RETENTION_DAYS: int = 365
+    AUDIT_LOG_RETENTION_DAYS: int = 365
 
     class Config:
         env_file = ".env"
