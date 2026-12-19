@@ -7,7 +7,7 @@ Development environment: Antigravity + OpenCode + NVIDIA API
 Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 
 ## Overall progress
-16 / 43 steps complete (37.2%)
+17 / 43 steps complete (39.5%)
 
 ## Phase tracker
 | Phase | Steps | Status |
@@ -17,7 +17,6 @@ Platform: macOS Darwin 23.6.0, Apple M2 (arm64), 8 GB RAM
 | Phase 3 — Security monitoring and ingestion | Steps 7–11 | Complete |
 | Phase 4 — Threat detection and intelligence | Steps 12–16 | Complete |
 | Phase 5 — Enterprise SOC operations | Steps 17–19 | In Progress |
-| Phase 5 — Enterprise SOC operations | Steps 17–19 | Pending |
 | Phase 6 — SOAR and artificial intelligence | Steps 20–21 | Pending |
 | Phase 7 — Premium frontend and dashboards | Steps 22–24 | Pending |
 | Phase 8 — Testing and security validation | Steps 25–27 | Pending |
@@ -36,10 +35,15 @@ Step 7 — Build a realistic SOC simulation environment (COMPLETE)
 Step 8 — Integrate Wazuh and Sysmon (COMPLETE)
 Step 9 — Integrate Microsoft Sentinel and Defender XDR (COMPLETE)
 Step 10 — Add network security monitoring (COMPLETE)
+Step 11 — Build centralized log ingestion (COMPLETE)
+Step 12 — Build the detection engineering engine (COMPLETE)
+Step 13 — Integrate threat intelligence (COMPLETE)
 Step 14 — Implement MITRE ATT&CK mapping (COMPLETE)
 Step 15 — Implement risk scoring and event correlation (COMPLETE)
 Step 16 — Implement behavioral analytics and vulnerability monitoring (COMPLETE)
-Step 17 — Build incident management (PENDING)
+Step 17 — Build incident management (COMPLETE)
+Step 18 — Build SLA tracking and escalation (PENDING)
+Step 18 — Build SLA tracking and escalation (PENDING)
 
 ## Environment state
 - Python 3.9.6 (host), backend venv with full requirements installed; target 3.12 via Docker python:3.12 image

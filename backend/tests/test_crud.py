@@ -100,7 +100,40 @@ async def test_event_ingest_and_list(client):
 
 
 @pytest.mark.asyncio
-async def test_incident_crud(client):
+async def test_incident_crud(client, db_session, seed_default_roles):
+    event_id = f"incident-test-{uuid4().hex[:8]}"
+    # Create an analyst user for authentication
+    from app.models.user import User, Role
+    from app.services.auth import hash_password
+    from sqlalchemy import select
+
+    role_res = await db_session.execute(select(Role).where(Role.name == "SOC Analyst L1"))
+    role = role_res.scalar_one_or_none()
+    assert role is not None, "SOC Analyst L1 role must be seeded"
+
+    # Check if user already exists
+    existing = await db_session.execute(select(User).where(User.email == "test_analyst@example.com"))
+    user = existing.scalar_one_or_none()
+    if not user:
+        user = User(
+            email="test_analyst@example.com",
+            username="test_analyst",
+            password_hash=hash_password("Str0ngP@ssw0rd!"),
+            role_id=role.id,
+            is_active=True,
+        )
+        db_session.add(user)
+        await db_session.commit()
+        await db_session.refresh(user)
+
+    # Login to get token
+    login_resp = await client.post(
+        "/api/v1/auth/login",
+        data={"username": "test_analyst@example.com", "password": "Str0ngP@ssw0rd!"},
+    )
+    assert login_resp.status_code == 200, login_resp.text
+    token = login_resp.json()["access_token"]
+
     unique = f"INC-{uuid4().hex[:8]}"
     resp = await client.post(
         "/api/v1/incidents",
@@ -111,6 +144,7 @@ async def test_incident_crud(client):
             "severity": "high",
             "simulated": True,
         },
+        headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 201, resp.text
     incident = resp.json()
@@ -121,10 +155,14 @@ async def test_incident_crud(client):
     resp = await client.patch(
         f"/api/v1/incidents/{incident_id}",
         json={"status": "under investigation", "severity": "critical"},
+        headers={"Authorization": f"Bearer {token}"},
     )
     assert resp.status_code == 200
     assert resp.json()["status"] == "under investigation"
 
-    resp = await client.get("/api/v1/incidents")
+    resp = await client.get(
+        "/api/v1/incidents",
+        headers={"Authorization": f"Bearer {token}"},
+    )
     assert resp.status_code == 200
     assert resp.json()["total"] >= 1
